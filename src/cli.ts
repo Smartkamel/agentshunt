@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 import { spawn } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
 import { runDemoScenario } from "./demo.js";
 import { AgentShuntServer } from "./proxy.js";
 
@@ -135,6 +137,54 @@ function parseArgs(argv: string[]): CliArgs {
   }
 
   return result;
+}
+
+function quoteWindowsArg(arg: string): string {
+  if (arg.length === 0) return '""';
+  if (!/[\s"&|<>^()]/.test(arg)) return arg;
+  return `"${arg.replace(/"/g, '\\"')}"`;
+}
+
+function resolveWindowsExecutable(cmd: string): string {
+  if (cmd.includes("\\") || cmd.includes("/") || path.extname(cmd)) {
+    return cmd;
+  }
+  const pathEnv = process.env["PATH"] ?? "";
+  const pathext = (process.env["PATHEXT"] ?? ".EXE;.CMD;.BAT;.COM")
+    .split(";")
+    .filter(Boolean);
+  const dirs = pathEnv.split(path.delimiter).filter(Boolean);
+  for (const dir of dirs) {
+    for (const ext of pathext) {
+      const candidate = path.join(dir, cmd + ext);
+      if (fs.existsSync(candidate)) {
+        return candidate;
+      }
+    }
+  }
+  return cmd;
+}
+
+function spawnWrappedCommand(
+  cmd: string,
+  cmdArgs: string[],
+  env: NodeJS.ProcessEnv
+) {
+  if (process.platform !== "win32") {
+    return spawn(cmd, cmdArgs, { stdio: "inherit", env });
+  }
+  const resolved = resolveWindowsExecutable(cmd);
+  const lower = resolved.toLowerCase();
+  if (lower.endsWith(".cmd") || lower.endsWith(".bat")) {
+    const comspec = process.env["ComSpec"] || "cmd.exe";
+    const commandLine = [resolved, ...cmdArgs].map(quoteWindowsArg).join(" ");
+    return spawn(comspec, ["/d", "/s", "/c", `"${commandLine}"`], {
+      stdio: "inherit",
+      env,
+      windowsVerbatimArguments: true
+    });
+  }
+  return spawn(resolved, cmdArgs, { stdio: "inherit", env });
 }
 
 function openUrlInBrowser(url: string): void {
@@ -278,11 +328,7 @@ async function main(): Promise<void> {
     };
 
     process.stdout.write(`  Launching wrapped command: ${cmd} ${cmdArgs.join(" ")}\n\n`);
-    const child = spawn(cmd, cmdArgs, {
-      stdio: "inherit",
-      env: childEnv,
-      shell: process.platform === "win32"
-    });
+    const child = spawnWrappedCommand(cmd, cmdArgs, childEnv);
 
     child.on("exit", async (code) => {
       const totals = server.store.computeActiveTotals();
