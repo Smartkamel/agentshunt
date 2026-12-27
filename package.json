@@ -7,7 +7,7 @@
   "homepage": "https://github.com/Smartkamel/agentshunt#readme",
   "repository": {
     "type": "git",
-    "url": "https://github.com/Smartkamel/agentshunt.git"
+    "url": "git+https://github.com/Smartkamel/agentshunt.git"
   },
   "bugs": {
     "url": "https://github.com/Smartkamel/agentshunt/issues"
@@ -27,7 +27,7 @@
     "mcp"
   ],
   "bin": {
-    "agentshunt": "./dist/cli.js"
+    "agentshunt": "dist/cli.js"
   },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

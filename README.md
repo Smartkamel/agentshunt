@@ -1,5 +1,6 @@
 # AgentShunt
 
+[![npm version](https://img.shields.io/npm/v/agentshunt.svg)](https://www.npmjs.com/package/agentshunt)
 [![CI](https://github.com/Smartkamel/agentshunt/actions/workflows/ci.yml/badge.svg)](https://github.com/Smartkamel/agentshunt/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
@@ -7,34 +8,15 @@ Local Chrome DevTools and runtime firewall for AI coding agents.
 
 One command, zero cloud, zero Docker, zero production runtime dependencies. AgentShunt sits on localhost between your coding agent and upstream model APIs so you can watch live turns stream in, pinpoint the exact line that broke prompt caching, scrub `.env` secrets in both directions, and stop runaway loops before they drain your budget.
 
-![AgentShunt DevTools showing live turn waterfall, prompt cache break diagnosis, and context composition](docs/devtools-preview.png)
+![AgentShunt DevTools showing live turn waterfall, prompt cache break diagnosis, and context composition](https://raw.githubusercontent.com/Smartkamel/agentshunt/main/docs/devtools-preview.png)
 
-## Quick Start
-
-### Install globally from the latest release (Node 20+, zero runtime dependencies)
+## Try it in 5 seconds (no API key needed)
 
 ```bash
-npm install -g https://github.com/Smartkamel/agentshunt/releases/download/v0.1.0/agentshunt-0.1.0.tgz
-agentshunt demo
+npx agentshunt demo
 ```
 
-Or run the live demo immediately without installing globally:
-
-```bash
-npx -y https://github.com/Smartkamel/agentshunt/releases/download/v0.1.0/agentshunt-0.1.0.tgz demo
-```
-
-Or run from source:
-
-```bash
-git clone https://github.com/Smartkamel/agentshunt.git
-cd agentshunt
-npm install
-npm run build
-node dist/cli.js demo
-```
-
-Running `agentshunt demo` starts the local proxy on `http://127.0.0.1:4040`, opens the DevTools workbench, and streams a realistic 7 turn coding agent session through localhost with no API key needed:
+This starts the local proxy on `http://127.0.0.1:4040`, opens the DevTools workbench, and streams a realistic 7 turn coding agent session through localhost:
 
 1. Turn 1 establishes the prompt cache prefix.
 2. Turn 2 reuses the cached prefix at 91% hit rate.
@@ -48,10 +30,17 @@ Running `agentshunt demo` starts the local proxy on `http://127.0.0.1:4040`, ope
 
 ```bash
 # Wrap Claude Code, Codex CLI, Gemini CLI, or any script
+npx agentshunt -- claude
+npx agentshunt -- codex
+npx agentshunt -- gemini
+npx agentshunt --budget 2.50 --loop-max 3 -- python agent.py
+```
+
+Or install globally once:
+
+```bash
+npm install -g agentshunt
 agentshunt -- claude
-agentshunt -- codex
-agentshunt -- gemini
-agentshunt --budget 2.50 --loop-max 3 -- python agent.py
 ```
 
 AgentShunt starts the proxy, opens the DevTools workbench, injects `ANTHROPIC_BASE_URL`, `OPENAI_BASE_URL`, `OPENAI_API_BASE`, and `GEMINI_BASE_URL` into the child process, and prints a spend and savings summary when the command exits.
@@ -59,7 +48,7 @@ AgentShunt starts the proxy, opens the DevTools workbench, injects `ANTHROPIC_BA
 ### Run as a standalone local proxy
 
 ```bash
-agentshunt start --port 4040 --budget 5.00
+npx agentshunt start --port 4040 --budget 5.00
 ```
 
 Then point any compatible CLI or SDK at localhost:
