@@ -1,0 +1,319 @@
+#!/usr/bin/env node
+import { spawn } from "node:child_process";
+import { runDemoScenario } from "./demo.js";
+import { AgentShuntServer } from "./proxy.js";
+
+interface CliArgs {
+  mode: "start" | "demo" | "wrap" | "help" | "version";
+  port: number;
+  host: string;
+  budget: number | null;
+  loopMax: number;
+  loadEnv: boolean;
+  openBrowser: boolean;
+  replay: boolean;
+  anthropicUpstream?: string;
+  openaiUpstream?: string;
+  geminiUpstream?: string;
+  wrapCommand: string[];
+}
+
+function parseArgs(argv: string[]): CliArgs {
+  const result: CliArgs = {
+    mode: "start",
+    port: 4040,
+    host: "127.0.0.1",
+    budget: null,
+    loopMax: 3,
+    loadEnv: true,
+    openBrowser: true,
+    replay: false,
+    wrapCommand: []
+  };
+
+  let i = 0;
+  let positionalStarted = false;
+
+  while (i < argv.length) {
+    const arg = argv[i]!;
+
+    if (arg === "--") {
+      result.mode = "wrap";
+      result.wrapCommand = argv.slice(i + 1);
+      break;
+    }
+
+    if (!positionalStarted && (arg === "-h" || arg === "--help")) {
+      result.mode = "help";
+      return result;
+    }
+    if (!positionalStarted && (arg === "-v" || arg === "--version")) {
+      result.mode = "version";
+      return result;
+    }
+
+    if (!positionalStarted && arg.startsWith("-")) {
+      if ((arg === "-p" || arg === "--port") && argv[i + 1]) {
+        const parsed = Number(argv[i + 1]);
+        if (Number.isFinite(parsed) && parsed >= 0) result.port = parsed;
+        i += 2;
+        continue;
+      }
+      if (arg === "--host" && argv[i + 1]) {
+        result.host = argv[i + 1]!;
+        i += 2;
+        continue;
+      }
+      if ((arg === "-b" || arg === "--budget") && argv[i + 1]) {
+        const parsed = Number(argv[i + 1]);
+        if (Number.isFinite(parsed) && parsed >= 0) result.budget = parsed;
+        i += 2;
+        continue;
+      }
+      if (arg === "--loop-max" && argv[i + 1]) {
+        const parsed = Number(argv[i + 1]);
+        if (Number.isFinite(parsed) && parsed >= 2) result.loopMax = parsed;
+        i += 2;
+        continue;
+      }
+      if (arg === "--no-env") {
+        result.loadEnv = false;
+        i += 1;
+        continue;
+      }
+      if (arg === "--no-open") {
+        result.openBrowser = false;
+        i += 1;
+        continue;
+      }
+      if (arg === "--replay") {
+        result.replay = true;
+        i += 1;
+        continue;
+      }
+      if (arg === "--anthropic-upstream" && argv[i + 1]) {
+        result.anthropicUpstream = argv[i + 1];
+        i += 2;
+        continue;
+      }
+      if (arg === "--openai-upstream" && argv[i + 1]) {
+        result.openaiUpstream = argv[i + 1];
+        i += 2;
+        continue;
+      }
+      if (arg === "--gemini-upstream" && argv[i + 1]) {
+        result.geminiUpstream = argv[i + 1];
+        i += 2;
+        continue;
+      }
+      i += 1;
+      continue;
+    }
+
+    if (!positionalStarted) {
+      if (arg === "start") {
+        result.mode = "start";
+        i += 1;
+        continue;
+      }
+      if (arg === "demo") {
+        result.mode = "demo";
+        i += 1;
+        continue;
+      }
+      if (arg === "help") {
+        result.mode = "help";
+        return result;
+      }
+      positionalStarted = true;
+      result.mode = "wrap";
+      result.wrapCommand = argv.slice(i);
+      break;
+    }
+
+    i += 1;
+  }
+
+  return result;
+}
+
+function openUrlInBrowser(url: string): void {
+  const platform = process.platform;
+  try {
+    if (platform === "win32") {
+      spawn("cmd", ["/c", "start", "", url], {
+        detached: true,
+        stdio: "ignore"
+      }).unref();
+    } else if (platform === "darwin") {
+      spawn("open", [url], { detached: true, stdio: "ignore" }).unref();
+    } else {
+      spawn("xdg-open", [url], { detached: true, stdio: "ignore" }).unref();
+    }
+  } catch {
+    // Non-fatal on headless environments
+  }
+}
+
+function printHelp(): void {
+  const helpText = [
+    "",
+    "AgentShunt v0.1.0  Local Chrome DevTools and runtime firewall for AI coding agents",
+    "",
+    "Usage:",
+    "  agentshunt start [options]          Start standalone proxy and open DevTools UI",
+    "  agentshunt demo [options]           Start proxy and stream a 7-turn live demo",
+    "  agentshunt [options] -- <cmd...>    Wrap an agent command with transparent proxy env",
+    "  agentshunt claude                   Shortcut wrapper for Claude Code / Codex / Gemini CLI",
+    "",
+    "Options:",
+    "  -p, --port <number>                 Proxy & DevTools port (default: 4040)",
+    "  --host <addr>                       Bind host (default: 127.0.0.1)",
+    "  -b, --budget <usd>                  Hard session budget cap in USD (e.g. --budget 2.50)",
+    "  --loop-max <count>                  Consecutive repeated calls before breaking (default: 3)",
+    "  --replay                            Serve recorded responses locally at $0.00 cost",
+    "  --no-env                            Disable automatic .env secret vault loading",
+    "  --no-open                           Do not auto-open the DevTools UI in browser",
+    "  --anthropic-upstream <url>          Custom Anthropic upstream URL",
+    "  --openai-upstream <url>             Custom OpenAI / OpenRouter / Ollama upstream URL",
+    "  --gemini-upstream <url>             Custom Gemini upstream URL",
+    "  -h, --help                          Show this help message",
+    "  -v, --version                       Show version",
+    ""
+  ].join("\n");
+  process.stdout.write(helpText);
+}
+
+async function main(): Promise<void> {
+  const args = parseArgs(process.argv.slice(2));
+
+  if (args.mode === "help") {
+    printHelp();
+    return;
+  }
+  if (args.mode === "version") {
+    process.stdout.write("0.1.0\n");
+    return;
+  }
+
+  const server = new AgentShuntServer({
+    port: args.port,
+    host: args.host,
+    loadEnv: args.loadEnv,
+    upstreams: {
+      anthropic: args.anthropicUpstream,
+      openai: args.openaiUpstream,
+      gemini: args.geminiUpstream
+    },
+    firewall: {
+      budgetCapUsd: args.budget,
+      loopMaxRepeats: args.loopMax,
+      replayMode: args.replay
+    },
+    sessionLabel:
+      args.mode === "demo"
+        ? "Demo: Payments Webhook Fix"
+        : args.mode === "wrap" && args.wrapCommand[0]
+          ? `Wrapped: ${args.wrapCommand[0]}`
+          : "Live Session",
+    onDemoTrigger: async (proxyBaseUrl) => {
+      await runDemoScenario(proxyBaseUrl);
+    }
+  });
+
+  const info = await server.start();
+  const armedCount = server.vault.getArmedSecrets().length;
+
+  process.stdout.write(
+    [
+      "",
+      `  AgentShunt listening on ${info.baseUrl}`,
+      `  DevTools UI:  ${info.uiUrl}`,
+      `  Secret Vault: ${armedCount} .env secrets armed + 10 pattern detectors`,
+      args.budget !== null ? `  Budget Cap:   $${args.budget.toFixed(2)}` : `  Budget Cap:   unlimited (editable live in UI)`,
+      ""
+    ].join("\n")
+  );
+
+  if (args.openBrowser) {
+    openUrlInBrowser(info.uiUrl);
+  }
+
+  const shutdown = async () => {
+    await server.stop();
+    process.exit(0);
+  };
+  process.on("SIGINT", () => {
+    void shutdown();
+  });
+  process.on("SIGTERM", () => {
+    void shutdown();
+  });
+
+  if (args.mode === "demo") {
+    process.stdout.write("  Streaming live 7-turn agent simulation into DevTools...\n\n");
+    const summary = await runDemoScenario(info.baseUrl);
+    process.stdout.write(
+      `  Demo finished (${summary.turnsSent} turns captured, ${summary.blockedTurns} blocked by loop breaker).\n` +
+        `  Inspect the trace at ${info.uiUrl} or press Ctrl+C to exit.\n`
+    );
+    return;
+  }
+
+  if (args.mode === "wrap") {
+    const [cmd, ...cmdArgs] = args.wrapCommand;
+    if (!cmd) {
+      printHelp();
+      await server.stop();
+      process.exit(1);
+    }
+
+    const childEnv: NodeJS.ProcessEnv = {
+      ...process.env,
+      ANTHROPIC_BASE_URL: `${info.baseUrl}/anthropic`,
+      OPENAI_BASE_URL: `${info.baseUrl}/openai/v1`,
+      OPENAI_API_BASE: `${info.baseUrl}/openai/v1`,
+      GEMINI_BASE_URL: `${info.baseUrl}/gemini`,
+      GOOGLE_GEMINI_BASE_URL: `${info.baseUrl}/gemini`
+    };
+
+    process.stdout.write(`  Launching wrapped command: ${cmd} ${cmdArgs.join(" ")}\n\n`);
+    const child = spawn(cmd, cmdArgs, {
+      stdio: "inherit",
+      env: childEnv,
+      shell: process.platform === "win32"
+    });
+
+    child.on("exit", async (code) => {
+      const totals = server.store.computeActiveTotals();
+      process.stdout.write(
+        [
+          "",
+          `  Session summary: ${totals.turnCount} turns | $${totals.totalUsd.toFixed(4)} spent | $${totals.savedByCacheUsd.toFixed(4)} saved by cache | ${totals.totalRedactions} secrets redacted | ${totals.blockedCount} blocked`,
+          ""
+        ].join("\n")
+      );
+      await server.stop();
+      process.exit(code ?? 0);
+    });
+    return;
+  }
+
+  // Standalone start mode: print copy-ready environment exports
+  process.stdout.write(
+    [
+      "  Point any CLI agent or SDK to AgentShunt:",
+      `    export ANTHROPIC_BASE_URL="${info.baseUrl}/anthropic"`,
+      `    export OPENAI_BASE_URL="${info.baseUrl}/openai/v1"`,
+      `    export GEMINI_BASE_URL="${info.baseUrl}/gemini"`,
+      "",
+      "  Press Ctrl+C to stop.",
+      ""
+    ].join("\n")
+  );
+}
+
+main().catch((err) => {
+  process.stderr.write(`AgentShunt error: ${err instanceof Error ? err.message : String(err)}\n`);
+  process.exit(1);
+});

@@ -1,0 +1,56 @@
+{
+  "name": "agentshunt",
+  "version": "0.1.0",
+  "description": "Local Chrome DevTools and runtime firewall for AI coding agents. Inspect live turns, debug prompt cache breaks, redact .env secrets both ways, and stop runaway loops.",
+  "type": "module",
+  "license": "MIT",
+  "keywords": [
+    "ai",
+    "agents",
+    "devtools",
+    "proxy",
+    "firewall",
+    "claude-code",
+    "codex",
+    "gemini-cli",
+    "llm",
+    "prompt-cache",
+    "secret-redaction",
+    "mcp"
+  ],
+  "bin": {
+    "agentshunt": "./dist/cli.js"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "build:server": "tsc -p tsconfig.json",
+    "build:ui": "vite build",
+    "build": "npm run build:server && npm run build:ui",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.ui.json --noEmit",
+    "dev:ui": "vite",
+    "start": "node dist/cli.js start",
+    "demo": "node dist/cli.js demo",
+    "test": "bun test"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "lucide-react": "^0.469.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.6"
+  }
+}
