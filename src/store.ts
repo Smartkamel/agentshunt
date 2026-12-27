@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import type { SessionSummary, TurnRecord } from "./types.js";
 
@@ -10,22 +11,44 @@ export interface SessionData {
 }
 
 export class SessionStore {
-  private readonly sessionsDir: string;
+  private sessionsDir: string;
   private readonly sessions = new Map<string, SessionData>();
   private activeSessionId: string;
-  private readonly persistToDisk: boolean;
+  private persistToDisk: boolean;
   private replayCursor = new Map<string, number>();
 
   constructor(options?: { dataDir?: string; persist?: boolean; initialLabel?: string }) {
     this.persistToDisk = options?.persist ?? true;
-    const baseDir = options?.dataDir ?? path.join(process.cwd(), ".agentshunt");
-    this.sessionsDir = path.join(baseDir, "sessions");
+    const preferredBase =
+      options?.dataDir ??
+      process.env["AGENTSHUNT_HOME"] ??
+      path.join(os.homedir(), ".agentshunt");
+    this.sessionsDir = path.join(preferredBase, "sessions");
     if (this.persistToDisk) {
-      fs.mkdirSync(this.sessionsDir, { recursive: true });
-      this.loadExistingSessions();
+      this.ensureWritableSessionsDir();
+      if (this.persistToDisk) {
+        this.loadExistingSessions();
+      }
     }
     const created = this.createSession(options?.initialLabel ?? "Live Session");
     this.activeSessionId = created.id;
+  }
+
+  private ensureWritableSessionsDir(): void {
+    const candidates = [
+      this.sessionsDir,
+      path.join(os.tmpdir(), "agentshunt", "sessions")
+    ];
+    for (const dir of candidates) {
+      try {
+        fs.mkdirSync(dir, { recursive: true });
+        this.sessionsDir = dir;
+        return;
+      } catch {
+        // Try next writable fallback directory
+      }
+    }
+    this.persistToDisk = false;
   }
 
   getActiveSession(): SessionData {

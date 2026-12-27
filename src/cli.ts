@@ -208,7 +208,7 @@ function openUrlInBrowser(url: string): void {
 function printHelp(): void {
   const helpText = [
     "",
-    "AgentShunt v0.1.0  Local Chrome DevTools and runtime firewall for AI coding agents",
+    "AgentShunt v0.1.1  Local Chrome DevTools and runtime firewall for AI coding agents",
     "",
     "Usage:",
     "  agentshunt start [options]          Start standalone proxy and open DevTools UI",
@@ -242,7 +242,7 @@ async function main(): Promise<void> {
     return;
   }
   if (args.mode === "version") {
-    process.stdout.write("0.1.0\n");
+    process.stdout.write("0.1.1\n");
     return;
   }
 

@@ -83,7 +83,7 @@ On startup, AgentShunt loads sensitive entries from `.env`, `.env.local`, and `.
 
 ### Local Trace Persistence and Zero Cost Replay
 
-Sanitized session traces are stored locally in `.agentshunt/sessions/*.jsonl`. Toggle **Replay** in the top bar (or pass `--replay`) to serve recorded SSE and JSON responses locally in milliseconds at `$0.00` cost while debugging agent code.
+Sanitized session traces are stored locally in `~/.agentshunt/sessions/*.jsonl`. Toggle **Replay** in the top bar (or pass `--replay`) to serve recorded SSE and JSON responses locally in milliseconds at `$0.00` cost while debugging agent code.
 
 ## Compatibility
 
