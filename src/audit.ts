@@ -878,6 +878,12 @@ export function renderAuditShareSvg(report: AuditReport): string {
   const cacheBreaks = report.idleExpiryCount + report.prefixBreakCount;
   const sessionsLine = `${report.sessionsWithUsage.toLocaleString()} sessions · ${report.totalTurns.toLocaleString()} turns · ${report.scannedFiles.toLocaleString()} log files`;
 
+  const totalPrompt =
+    report.totalInputTokens + report.totalCacheReadTokens + report.totalCacheWriteTokens;
+  const promptFormatted =
+    totalPrompt >= 1_000_000_000
+      ? `${(totalPrompt / 1_000_000_000).toFixed(2)}B`
+      : `${(totalPrompt / 1_000_000).toFixed(1)}M`;
   const cards = [
     {
       x: 72,
@@ -923,7 +929,7 @@ export function renderAuditShareSvg(report: AuditReport): string {
       x: 772,
       y: 392,
       label: "PROMPT TOKENS PROCESSED",
-      value: `${((report.totalInputTokens + report.totalCacheReadTokens + report.totalCacheWriteTokens) / 1_000_000).toFixed(1)}M`,
+      value: promptFormatted,
       sub: `${(report.totalOutputTokens / 1_000_000).toFixed(2)}M output tokens`,
       color: "#38bdf8"
     }
@@ -950,7 +956,7 @@ export function renderAuditShareSvg(report: AuditReport): string {
   <rect width="1200" height="630" fill="url(#bg)" />
   <rect x="36" y="36" width="1128" height="558" rx="24" fill="#111827" stroke="#1f2937" stroke-width="2" />
   <g font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif">
-    <rect x="72" y="72" width="236" height="32" rx="16" fill="#1e293b" stroke="#334155" />
+    <rect x="72" y="72" width="272" height="32" rx="16" fill="#1e293b" stroke="#334155" />
     <text x="90" y="93" fill="#38bdf8" font-size="14" font-weight="700" letter-spacing="0.8">AGENTSHUNT SESSION AUDIT</text>
     <text x="72" y="156" fill="#f8fafc" font-size="44" font-weight="800">Local Coding Agent Cost &amp; Cache Report</text>
     <text x="72" y="192" fill="#94a3b8" font-size="20">${escapeXml(sessionsLine)}</text>
