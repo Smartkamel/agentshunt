@@ -19,6 +19,7 @@ export type {
   ShuntStateSnapshot,
   TokenUsage,
   ToolCallInfo,
+  ToolSchemaDrift,
   TurnRecord,
   TurnStatus
 } from "../../src/types";

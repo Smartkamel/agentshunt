@@ -7,7 +7,8 @@ import type {
   ContextDiffReport,
   ContextSegment,
   DiffLine,
-  TokenUsage
+  TokenUsage,
+  ToolSchemaDrift
 } from "./types.js";
 
 export function buildContextBreakdown(segments: ContextSegment[]): ContextBreakdown {
@@ -236,6 +237,113 @@ export function computeContextDiff(
   };
 }
 
+function extractToolEntries(rawJson: string): Array<{ name: string; canonical: string }> | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawJson);
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(parsed)) return null;
+
+  const entries: Array<{ name: string; canonical: string }> = [];
+  for (let i = 0; i < parsed.length; i += 1) {
+    const item = parsed[i];
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const rec = item as Record<string, unknown>;
+
+    // Gemini format: { functionDeclarations: [{ name, ... }] }
+    const decls = rec["functionDeclarations"] ?? rec["function_declarations"];
+    if (Array.isArray(decls)) {
+      for (const d of decls) {
+        if (d && typeof d === "object" && !Array.isArray(d)) {
+          const dRec = d as Record<string, unknown>;
+          const name = typeof dRec["name"] === "string" ? dRec["name"] : `fn_${entries.length}`;
+          entries.push({ name, canonical: JSON.stringify(dRec) });
+        }
+      }
+      continue;
+    }
+
+    // OpenAI Chat format: { type: "function", function: { name, ... } }
+    const fn = rec["function"];
+    if (fn && typeof fn === "object" && !Array.isArray(fn)) {
+      const fnRec = fn as Record<string, unknown>;
+      const name = typeof fnRec["name"] === "string" ? fnRec["name"] : `tool_${i}`;
+      entries.push({ name, canonical: JSON.stringify(rec) });
+      continue;
+    }
+
+    // Anthropic & OpenAI Responses format: { name, description, input_schema / parameters }
+    const name = typeof rec["name"] === "string" ? rec["name"] : `tool_${i}`;
+    entries.push({ name, canonical: JSON.stringify(rec) });
+  }
+
+  return entries;
+}
+
+/**
+ * Inspects two serialized tool definition lists (Anthropic, OpenAI, Gemini, or MCP)
+ * to distinguish pure tool reordering from added, removed, or modified tool schemas.
+ */
+export function detectToolSchemaDrift(
+  prevToolsJson: string,
+  currToolsJson: string
+): ToolSchemaDrift | undefined {
+  const prevEntries = extractToolEntries(prevToolsJson);
+  const currEntries = extractToolEntries(currToolsJson);
+  if (!prevEntries || !currEntries) return undefined;
+
+  const prevMap = new Map<string, string>();
+  const currMap = new Map<string, string>();
+  for (const e of prevEntries) prevMap.set(e.name, e.canonical);
+  for (const e of currEntries) currMap.set(e.name, e.canonical);
+
+  const addedTools: string[] = [];
+  const removedTools: string[] = [];
+  const modifiedTools: string[] = [];
+
+  for (const e of currEntries) {
+    if (!prevMap.has(e.name)) {
+      addedTools.push(e.name);
+    } else if (prevMap.get(e.name) !== e.canonical) {
+      modifiedTools.push(e.name);
+    }
+  }
+  for (const e of prevEntries) {
+    if (!currMap.has(e.name)) {
+      removedTools.push(e.name);
+    }
+  }
+
+  const commonPrev = prevEntries.filter((e) => currMap.has(e.name)).map((e) => e.name);
+  const commonCurr = currEntries.filter((e) => prevMap.has(e.name)).map((e) => e.name);
+  const reordered =
+    commonPrev.length >= 2 &&
+    commonPrev.some((name, idx) => commonCurr[idx] !== name);
+
+  if (
+    !reordered &&
+    addedTools.length === 0 &&
+    removedTools.length === 0 &&
+    modifiedTools.length === 0
+  ) {
+    return undefined;
+  }
+
+  const reorderedPreview = reordered
+    ? `[${commonPrev.slice(0, 4).join(", ")}] -> [${commonCurr.slice(0, 4).join(", ")}]`
+    : undefined;
+
+  return {
+    reordered,
+    addedTools,
+    removedTools,
+    modifiedTools,
+    reorderedPreview
+  };
+}
+
 /**
  * Compares prompt prefix segments in exact wire order between Turn N-1 and Turn N
  * to pinpoint the exact segment and line that broke prompt caching.
@@ -297,13 +405,32 @@ function analyzePrefixContinuity(
   let breakLocation = prevSeg?.label ?? `segment[${idx}]`;
   let reason = `Prefix diverged at ${breakLocation}, invalidating ~${invalidatedTokens.toLocaleString()} previously cached tokens.`;
   let diffLines: DiffLine[] | undefined;
+  let toolDrift: ToolSchemaDrift | undefined;
 
   if (prevSeg && currSeg) {
     diffLines = computeLineDiff(prevSeg.fullText, currSeg.fullText, 24);
     if (prevSeg.bucket === "system") {
       reason = `System prompt (${prevSeg.label}) mutated between turns, busting the entire downstream cache (~${invalidatedTokens.toLocaleString()} tokens).`;
     } else if (prevSeg.bucket === "tools") {
-      reason = `Tool definitions changed or reordered in ${prevSeg.label}, invalidating ~${invalidatedTokens.toLocaleString()} cached tokens.`;
+      toolDrift = detectToolSchemaDrift(prevSeg.fullText, currSeg.fullText);
+      if (
+        toolDrift &&
+        toolDrift.reordered &&
+        toolDrift.addedTools.length === 0 &&
+        toolDrift.removedTools.length === 0 &&
+        toolDrift.modifiedTools.length === 0
+      ) {
+        reason = `MCP / tool schemas were reordered (${toolDrift.reorderedPreview}), invalidating ~${invalidatedTokens.toLocaleString()} cached tokens. Sort tool definitions by name to keep prompt caching stable.`;
+      } else if (toolDrift) {
+        const parts: string[] = [];
+        if (toolDrift.addedTools.length > 0) parts.push(`added: ${toolDrift.addedTools.join(", ")}`);
+        if (toolDrift.removedTools.length > 0) parts.push(`removed: ${toolDrift.removedTools.join(", ")}`);
+        if (toolDrift.modifiedTools.length > 0) parts.push(`modified: ${toolDrift.modifiedTools.join(", ")}`);
+        if (toolDrift.reordered) parts.push("reordered");
+        reason = `MCP / tool schema drift in ${prevSeg.label} (${parts.join("; ")}), invalidating ~${invalidatedTokens.toLocaleString()} cached tokens.`;
+      } else {
+        reason = `Tool definitions changed or reordered in ${prevSeg.label}, invalidating ~${invalidatedTokens.toLocaleString()} cached tokens.`;
+      }
     } else {
       reason = `Earlier message (${prevSeg.label}) was edited or rewritten, invalidating ~${invalidatedTokens.toLocaleString()} cached tokens.`;
     }
@@ -323,7 +450,8 @@ function analyzePrefixContinuity(
     estimatedPenaltyUsd,
     breakLocation,
     reason,
-    diffLines
+    diffLines,
+    toolDrift
   };
 }
 

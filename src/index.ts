@@ -6,8 +6,25 @@ export {
   computeContextDiff,
   buildContextBreakdown,
   computeLineDiff,
+  detectToolSchemaDrift,
   reconcileCacheDiagnosisWithUsage
 } from "./context-diff.js";
+export {
+  auditLogs,
+  auditSessionFile,
+  discoverDefaultLogFiles,
+  formatAuditReportTerminal
+} from "./audit.js";
+export type {
+  AuditCacheIncident,
+  AuditLoopIncident,
+  AuditOptions,
+  AuditReport,
+  AuditSecretSummary,
+  AuditSessionResult,
+  AuditSourceKind,
+  CacheWasteKind
+} from "./audit.js";
 export {
   calculateCost,
   lookupModelPricing,

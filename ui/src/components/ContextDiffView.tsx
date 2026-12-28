@@ -59,6 +59,30 @@ export const ContextDiffView: React.FC<ContextDiffViewProps> = ({ turn }) => {
           <div style={{ color: "var(--ink-primary)", fontSize: 12.5 }}>
             {cacheDiagnosis.reason}
           </div>
+          {cacheDiagnosis.toolDrift && (
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
+              {cacheDiagnosis.toolDrift.reordered && (
+                <span className="badge badge-amber">
+                  MCP / tools reordered
+                </span>
+              )}
+              {cacheDiagnosis.toolDrift.addedTools.map((name) => (
+                <span key={`add_${name}`} className="badge badge-emerald mono">
+                  +{name}
+                </span>
+              ))}
+              {cacheDiagnosis.toolDrift.removedTools.map((name) => (
+                <span key={`rem_${name}`} className="badge badge-crimson mono">
+                  -{name}
+                </span>
+              ))}
+              {cacheDiagnosis.toolDrift.modifiedTools.map((name) => (
+                <span key={`mod_${name}`} className="badge badge-amber mono">
+                  ~{name}
+                </span>
+              ))}
+            </div>
+          )}
           {cacheDiagnosis.diffLines && cacheDiagnosis.diffLines.length > 0 && (
             <div className="diff-box" style={{ marginTop: 4 }}>
               {cacheDiagnosis.diffLines.map((line, i) => (

@@ -2,11 +2,12 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { auditLogs, formatAuditReportTerminal } from "./audit.js";
 import { runDemoScenario } from "./demo.js";
 import { AgentShuntServer } from "./proxy.js";
 
 interface CliArgs {
-  mode: "start" | "demo" | "wrap" | "help" | "version";
+  mode: "start" | "demo" | "wrap" | "audit" | "help" | "version";
   port: number;
   host: string;
   budget: number | null;
@@ -14,6 +15,10 @@ interface CliArgs {
   loadEnv: boolean;
   openBrowser: boolean;
   replay: boolean;
+  auditPath?: string;
+  auditDays: number;
+  auditTop: number;
+  json: boolean;
   anthropicUpstream?: string;
   openaiUpstream?: string;
   geminiUpstream?: string;
@@ -30,6 +35,9 @@ function parseArgs(argv: string[]): CliArgs {
     loadEnv: true,
     openBrowser: true,
     replay: false,
+    auditDays: 14,
+    auditTop: 5,
+    json: false,
     wrapCommand: []
   };
 
@@ -93,6 +101,23 @@ function parseArgs(argv: string[]): CliArgs {
         i += 1;
         continue;
       }
+      if (arg === "--json") {
+        result.json = true;
+        i += 1;
+        continue;
+      }
+      if (arg === "--days" && argv[i + 1]) {
+        const parsed = Number(argv[i + 1]);
+        if (Number.isFinite(parsed) && parsed >= 0) result.auditDays = parsed;
+        i += 2;
+        continue;
+      }
+      if (arg === "--top" && argv[i + 1]) {
+        const parsed = Number(argv[i + 1]);
+        if (Number.isFinite(parsed) && parsed >= 1) result.auditTop = parsed;
+        i += 2;
+        continue;
+      }
       if (arg === "--anthropic-upstream" && argv[i + 1]) {
         result.anthropicUpstream = argv[i + 1];
         i += 2;
@@ -122,6 +147,31 @@ function parseArgs(argv: string[]): CliArgs {
         result.mode = "demo";
         i += 1;
         continue;
+      }
+      if (arg === "audit") {
+        result.mode = "audit";
+        i += 1;
+        while (i < argv.length) {
+          const next = argv[i]!;
+          if (next === "--json") {
+            result.json = true;
+            i += 1;
+          } else if (next === "--days" && argv[i + 1]) {
+            const parsed = Number(argv[i + 1]);
+            if (Number.isFinite(parsed) && parsed >= 0) result.auditDays = parsed;
+            i += 2;
+          } else if (next === "--top" && argv[i + 1]) {
+            const parsed = Number(argv[i + 1]);
+            if (Number.isFinite(parsed) && parsed >= 1) result.auditTop = parsed;
+            i += 2;
+          } else if (!next.startsWith("-") && !result.auditPath) {
+            result.auditPath = next;
+            i += 1;
+          } else {
+            i += 1;
+          }
+        }
+        return result;
       }
       if (arg === "help") {
         result.mode = "help";
@@ -208,11 +258,12 @@ function openUrlInBrowser(url: string): void {
 function printHelp(): void {
   const helpText = [
     "",
-    "AgentShunt v0.1.1  Local Chrome DevTools and runtime firewall for AI coding agents",
+    "AgentShunt v0.2.0  Local Chrome DevTools and runtime firewall for AI coding agents",
     "",
     "Usage:",
     "  agentshunt start [options]          Start standalone proxy and open DevTools UI",
     "  agentshunt demo [options]           Start proxy and stream a 7-turn live demo",
+    "  agentshunt audit [path] [options]   Audit local Claude Code / Codex / AgentShunt JSONL logs",
     "  agentshunt [options] -- <cmd...>    Wrap an agent command with transparent proxy env",
     "  agentshunt claude                   Shortcut wrapper for Claude Code / Codex / Gemini CLI",
     "",
@@ -222,6 +273,9 @@ function printHelp(): void {
     "  -b, --budget <usd>                  Hard session budget cap in USD (e.g. --budget 2.50)",
     "  --loop-max <count>                  Consecutive repeated calls before breaking (default: 3)",
     "  --replay                            Serve recorded responses locally at $0.00 cost",
+    "  --days <count>                      For audit: scan logs modified in last N days (default: 14)",
+    "  --top <count>                       For audit: max incidents to print (default: 5)",
+    "  --json                              For audit: print machine readable JSON report",
     "  --no-env                            Disable automatic .env secret vault loading",
     "  --no-open                           Do not auto-open the DevTools UI in browser",
     "  --anthropic-upstream <url>          Custom Anthropic upstream URL",
@@ -242,7 +296,16 @@ async function main(): Promise<void> {
     return;
   }
   if (args.mode === "version") {
-    process.stdout.write("0.1.1\n");
+    process.stdout.write("0.2.0\n");
+    return;
+  }
+  if (args.mode === "audit") {
+    const report = auditLogs(args.auditPath, { days: args.auditDays });
+    if (args.json) {
+      process.stdout.write(JSON.stringify(report, null, 2) + "\n");
+    } else {
+      process.stdout.write(formatAuditReportTerminal(report, { top: args.auditTop }));
+    }
     return;
   }
 

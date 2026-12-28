@@ -89,6 +89,14 @@ export type CacheStatus =
   | "cache_broken"
   | "unknown";
 
+export interface ToolSchemaDrift {
+  reordered: boolean;
+  addedTools: string[];
+  removedTools: string[];
+  modifiedTools: string[];
+  reorderedPreview?: string;
+}
+
 export interface CacheBreakDiagnosis {
   status: CacheStatus;
   cacheHitRatio: number;
@@ -98,6 +106,7 @@ export interface CacheBreakDiagnosis {
   breakLocation?: string;
   reason?: string;
   diffLines?: DiffLine[];
+  toolDrift?: ToolSchemaDrift;
 }
 
 export interface ContextDiffReport {

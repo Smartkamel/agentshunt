@@ -8,9 +8,18 @@ Local Chrome DevTools and runtime firewall for AI coding agents.
 
 One command, zero cloud, zero Docker, zero production runtime dependencies. AgentShunt sits on localhost between your coding agent and upstream model APIs so you can watch live turns stream in, pinpoint the exact line that broke prompt caching, scrub `.env` secrets in both directions, and stop runaway loops before they drain your budget.
 
-![AgentShunt DevTools showing live turn waterfall, prompt cache break diagnosis, and context composition](https://raw.githubusercontent.com/Smartkamel/agentshunt/main/docs/devtools-preview.png)
+![AgentShunt DevTools animated walkthrough showing live turns, prompt cache break diff, two way secret vault, and loop blocker](https://raw.githubusercontent.com/Smartkamel/agentshunt/main/docs/agentshunt-demo.gif)
 
-## Try it in 5 seconds (no API key needed)
+## Audit past sessions in 2 seconds (no proxy needed)
+
+Scan your existing local Claude Code (`~/.claude/projects/`), Codex (`~/.codex/sessions/`), or AgentShunt JSONL transcripts offline to see how much you spent, how much prompt caching saved, which idle breaks or prefix mutations caused cold reloads, repeated tool loops, and masked secret exposures:
+
+```bash
+npx agentshunt audit
+npx agentshunt audit ./path/to/session.jsonl --json
+```
+
+## Try the live proxy demo in 5 seconds (no API key needed)
 
 ```bash
 npx agentshunt demo
@@ -63,9 +72,9 @@ Root provider paths (`/v1/messages`, `/v1/chat/completions`, `/v1/responses`, `/
 
 ## What AgentShunt does
 
-### Prompt Cache Breakpoint Analyzer and Context Diff
+### Prompt Cache Breakpoint Analyzer and MCP Tool Schema Drift
 
-Every turn is broken into five context buckets (`system`, `tools`, `history`, `tool_results`, `user`) and compared against the previous turn in exact wire order. When an earlier segment mutates (such as a dynamic clock injected into a system prompt or reordered tool schemas), AgentShunt highlights the exact segment and unified diff lines that broke prompt caching along with the estimated dollar penalty. It also flags the single largest token growth contributor per turn.
+Every turn is broken into five context buckets (`system`, `tools`, `history`, `tool_results`, `user`) and compared against the previous turn in exact wire order. When an earlier segment mutates (such as a dynamic clock injected into a system prompt) or an MCP server reorders, adds, removes, or edits tool definitions between turns, AgentShunt pinpoints the exact segment, structured tool drift (`reordered`, `added`, `removed`, `modified`), unified diff lines, and estimated dollar penalty. It also flags the single largest token growth contributor per turn.
 
 ### Two Way Reversible Secret Vault
 
@@ -101,6 +110,7 @@ Sanitized session traces are stored locally in `~/.agentshunt/sessions/*.jsonl`.
 ```text
 agentshunt start [options]          Start standalone proxy and open DevTools UI
 agentshunt demo [options]           Start proxy and stream a 7 turn live demo
+agentshunt audit [path] [options]   Audit local Claude Code / Codex / AgentShunt JSONL logs
 agentshunt [options] -- <cmd...>    Wrap an agent command with transparent proxy env
 
 Options:
@@ -109,6 +119,9 @@ Options:
   -b, --budget <usd>                Hard session budget cap in USD
   --loop-max <count>                Repeated calls before tripping breaker (default: 3)
   --replay                          Serve recorded responses locally at $0.00 cost
+  --days <count>                    For audit: scan logs modified in last N days (default: 14)
+  --top <count>                     For audit: max incidents to print (default: 5)
+  --json                            For audit: print machine readable JSON report
   --no-env                          Skip automatic .env secret loading
   --no-open                         Do not auto open the browser
   --anthropic-upstream <url>        Custom Anthropic upstream URL
