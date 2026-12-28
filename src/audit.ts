@@ -203,6 +203,31 @@ function estimateReloadWasteUsd(
   return roundUsd(waste);
 }
 
+const FAST_SECRET_HINTS = [
+  "PRIVATE KEY-----",
+  "sk-ant-",
+  "sk-",
+  "sk_live_",
+  "sk_test_",
+  "rk_live_",
+  "rk_test_",
+  "AKIA",
+  "ghp_",
+  "github_pat_",
+  "gho_",
+  "xox",
+  "AIza",
+  "://",
+  "eyJ"
+];
+
+function mightContainSecret(line: string): boolean {
+  for (const hint of FAST_SECRET_HINTS) {
+    if (line.includes(hint)) return true;
+  }
+  return false;
+}
+
 function parseSessionTurns(content: string): {
   label: string | null;
   sampleObj: Record<string, unknown> | null;
@@ -223,8 +248,19 @@ function parseSessionTurns(content: string): {
     const trimmed = rawLine.trim();
     if (!trimmed) continue;
 
-    // Scan raw line for unredacted secret patterns locally (stores only masked preview + count)
-    vault.redactString(trimmed, { redactEnv: false, redactPatterns: true }, secretMap);
+    // Fast path: skip regex allocation on lines without any secret prefix hint (or huge base64 blobs)
+    if (trimmed.length <= 200_000 && mightContainSecret(trimmed)) {
+      vault.redactString(trimmed, { redactEnv: false, redactPatterns: true }, secretMap);
+    }
+
+    // Fast path: skip JSON.parse on giant lines that cannot contain token usage metadata
+    if (
+      !trimmed.includes("\"usage\"") &&
+      !trimmed.includes("\"_meta\"") &&
+      !trimmed.includes("\"turnNumber\"")
+    ) {
+      continue;
+    }
 
     let parsed: unknown;
     try {
@@ -770,4 +806,158 @@ export function formatAuditReportTerminal(
   );
 
   return lines.join("\n");
+}
+
+function escapeXml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
+function padCell(label: string, val: string, width: number): string {
+  const space = Math.max(1, width - label.length - val.length);
+  return `  │  ${label}${" ".repeat(space)}${val}  │`;
+}
+
+/**
+ * Formats a privacy safe terminal summary card with zero file paths, session IDs,
+ * or secret previews so developers can screenshot and share their audit stats safely.
+ */
+export function formatAuditShareCard(report: AuditReport): string {
+  const innerWidth = 54;
+  const top = `  ┌${"─".repeat(innerWidth + 4)}┐`;
+  const mid = `  ├${"─".repeat(innerWidth + 4)}┤`;
+  const bot = `  └${"─".repeat(innerWidth + 4)}┘`;
+
+  const pct = (report.overallCacheHitRatio * 100).toFixed(1) + "%";
+  const secretCount = report.secretSummaries.reduce((sum, s) => sum + s.occurrences, 0);
+  const cacheBreaks = report.idleExpiryCount + report.prefixBreakCount;
+
+  const lines = [
+    "",
+    top,
+    padCell("AgentShunt Session Audit", "privacy safe card", innerWidth),
+    mid,
+    padCell(
+      "Sessions & Turns",
+      `${report.sessionsWithUsage.toLocaleString()} sessions / ${report.totalTurns.toLocaleString()} turns`,
+      innerWidth
+    ),
+    padCell("Estimated Spend", `$${report.totalUsd.toFixed(2)}`, innerWidth),
+    padCell(
+      "Saved by Prompt Cache",
+      `$${report.savedByCacheUsd.toFixed(2)} (${pct} hit)`,
+      innerWidth
+    ),
+    padCell(
+      "Wasted on Cache Breaks",
+      `$${report.wastedOnCacheUsd.toFixed(2)} (${cacheBreaks} events)`,
+      innerWidth
+    ),
+    padCell("Repeated Tool Loops", `${report.loopIncidents.length} detected`, innerWidth),
+    padCell("Unredacted Secret Hits", `${secretCount} spotted in logs`, innerWidth),
+    mid,
+    padCell("Run on your own logs:", "npx agentshunt audit --share", innerWidth),
+    bot,
+    ""
+  ];
+
+  return lines.join("\n");
+}
+
+/**
+ * Renders a crisp dark mode 1200x630 SVG share card containing only aggregate
+ * privacy safe audit metrics (zero paths, zero session IDs, zero secret strings).
+ */
+export function renderAuditShareSvg(report: AuditReport): string {
+  const pct = (report.overallCacheHitRatio * 100).toFixed(1) + "%";
+  const secretCount = report.secretSummaries.reduce((sum, s) => sum + s.occurrences, 0);
+  const cacheBreaks = report.idleExpiryCount + report.prefixBreakCount;
+  const sessionsLine = `${report.sessionsWithUsage.toLocaleString()} sessions · ${report.totalTurns.toLocaleString()} turns · ${report.scannedFiles.toLocaleString()} log files`;
+
+  const cards = [
+    {
+      x: 72,
+      y: 230,
+      label: "ESTIMATED SPEND",
+      value: `$${report.totalUsd.toFixed(2)}`,
+      sub: "API list rates",
+      color: "#f8fafc"
+    },
+    {
+      x: 422,
+      y: 230,
+      label: "SAVED BY PROMPT CACHE",
+      value: `$${report.savedByCacheUsd.toFixed(2)}`,
+      sub: `${pct} cache hit rate`,
+      color: "#4ade80"
+    },
+    {
+      x: 772,
+      y: 230,
+      label: "WASTED ON CACHE BREAKS",
+      value: `$${report.wastedOnCacheUsd.toFixed(2)}`,
+      sub: `${cacheBreaks} breaks (${report.idleExpiryCount} idle, ${report.prefixBreakCount} prefix)`,
+      color: "#fbbf24"
+    },
+    {
+      x: 72,
+      y: 392,
+      label: "REPEATED TOOL LOOPS",
+      value: `${report.loopIncidents.length}`,
+      sub: "3x+ identical tool retries",
+      color: report.loopIncidents.length > 0 ? "#f87171" : "#4ade80"
+    },
+    {
+      x: 422,
+      y: 392,
+      label: "UNREDACTED SECRET HITS",
+      value: `${secretCount}`,
+      sub: "patterns spotted in local logs",
+      color: secretCount > 0 ? "#f87171" : "#4ade80"
+    },
+    {
+      x: 772,
+      y: 392,
+      label: "PROMPT TOKENS PROCESSED",
+      value: `${((report.totalInputTokens + report.totalCacheReadTokens + report.totalCacheWriteTokens) / 1_000_000).toFixed(1)}M`,
+      sub: `${(report.totalOutputTokens / 1_000_000).toFixed(2)}M output tokens`,
+      color: "#38bdf8"
+    }
+  ];
+
+  const cardSvg = cards
+    .map(
+      (c) => `
+  <rect x="${c.x}" y="${c.y}" width="328" height="136" rx="16" fill="#0f172a" stroke="#1e293b" stroke-width="2" />
+  <text x="${c.x + 24}" y="${c.y + 38}" fill="#94a3b8" font-size="14" font-weight="700" letter-spacing="1">${escapeXml(c.label)}</text>
+  <text x="${c.x + 24}" y="${c.y + 88}" fill="${c.color}" font-size="40" font-weight="800">${escapeXml(c.value)}</text>
+  <text x="${c.x + 24}" y="${c.y + 116}" fill="#94a3b8" font-size="15">${escapeXml(c.sub)}</text>`
+    )
+    .join("");
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#070d1b" />
+      <stop offset="100%" stop-color="#0f172a" />
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="630" fill="url(#bg)" />
+  <rect x="36" y="36" width="1128" height="558" rx="24" fill="#111827" stroke="#1f2937" stroke-width="2" />
+  <g font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif">
+    <rect x="72" y="72" width="236" height="32" rx="16" fill="#1e293b" stroke="#334155" />
+    <text x="90" y="93" fill="#38bdf8" font-size="14" font-weight="700" letter-spacing="0.8">AGENTSHUNT SESSION AUDIT</text>
+    <text x="72" y="156" fill="#f8fafc" font-size="44" font-weight="800">Local Coding Agent Cost &amp; Cache Report</text>
+    <text x="72" y="192" fill="#94a3b8" font-size="20">${escapeXml(sessionsLine)}</text>
+    ${cardSvg}
+    <text x="72" y="566" fill="#94a3b8" font-size="16">Privacy safe card: zero paths, zero session IDs, zero secrets included</text>
+    <text x="1100" y="566" text-anchor="end" fill="#38bdf8" font-size="17" font-weight="700" font-family="ui-monospace, Menlo, Consolas, monospace">npx agentshunt audit --share</text>
+  </g>
+</svg>
+`;
 }

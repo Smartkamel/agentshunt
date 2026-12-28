@@ -2,7 +2,12 @@ import { describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { auditLogs, formatAuditReportTerminal } from "../src/audit.js";
+import {
+  auditLogs,
+  formatAuditReportTerminal,
+  formatAuditShareCard,
+  renderAuditShareSvg
+} from "../src/audit.js";
 
 describe("Offline Session Log Auditor (agentshunt audit)", () => {
   test("deduplicates Claude Code streaming entries, detects idle expiry, loops, and masked secrets", () => {
@@ -140,6 +145,21 @@ describe("Offline Session Log Auditor (agentshunt audit)", () => {
       expect(formatted).toContain("[SECRET]");
       // Never leak the raw secret in formatted output
       expect(formatted).not.toContain(fakeStripe);
+
+      // Share card and SVG must omit file paths, session labels, and all secret strings
+      const shareCard = formatAuditShareCard(report);
+      expect(shareCard).toContain("AgentShunt Session Audit");
+      expect(shareCard).toContain("npx agentshunt audit --share");
+      expect(shareCard).not.toContain(fakeStripe);
+      expect(shareCard).not.toContain("session-demo");
+      expect(shareCard).not.toContain(tmpDir);
+
+      const shareSvg = renderAuditShareSvg(report);
+      expect(shareSvg).toContain("<svg");
+      expect(shareSvg).toContain("AGENTSHUNT SESSION AUDIT");
+      expect(shareSvg).not.toContain(fakeStripe);
+      expect(shareSvg).not.toContain("session-demo");
+      expect(shareSvg).not.toContain(tmpDir);
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }

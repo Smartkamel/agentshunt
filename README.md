@@ -16,6 +16,8 @@ Scan your existing local Claude Code (`~/.claude/projects/`), Codex (`~/.codex/s
 
 ```bash
 npx agentshunt audit
+npx agentshunt audit --share
+npx agentshunt audit --share-svg ./audit-card.svg
 npx agentshunt audit ./path/to/session.jsonl --json
 ```
 
@@ -123,6 +125,8 @@ Options:
   --replay                          Serve recorded responses locally at $0.00 cost
   --days <count>                    For audit: scan logs modified in last N days (default: 14)
   --top <count>                     For audit: max incidents to print (default: 5)
+  --share                           For audit: print a privacy safe shareable stats card
+  --share-svg <file>                For audit: save a 1200x630 dark mode SVG stats card
   --json                            For audit: print machine readable JSON report
   --no-env                          Skip automatic .env secret loading
   --no-open                         Do not auto open the browser

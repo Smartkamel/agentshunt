@@ -2,7 +2,12 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { auditLogs, formatAuditReportTerminal } from "./audit.js";
+import {
+  auditLogs,
+  formatAuditReportTerminal,
+  formatAuditShareCard,
+  renderAuditShareSvg
+} from "./audit.js";
 import { runDemoScenario } from "./demo.js";
 import { AgentShuntServer } from "./proxy.js";
 
@@ -18,6 +23,8 @@ interface CliArgs {
   auditPath?: string;
   auditDays: number;
   auditTop: number;
+  share: boolean;
+  shareSvgPath?: string;
   json: boolean;
   anthropicUpstream?: string;
   openaiUpstream?: string;
@@ -37,6 +44,7 @@ function parseArgs(argv: string[]): CliArgs {
     replay: false,
     auditDays: 14,
     auditTop: 5,
+    share: false,
     json: false,
     wrapCommand: []
   };
@@ -156,6 +164,12 @@ function parseArgs(argv: string[]): CliArgs {
           if (next === "--json") {
             result.json = true;
             i += 1;
+          } else if (next === "--share") {
+            result.share = true;
+            i += 1;
+          } else if (next === "--share-svg" && argv[i + 1]) {
+            result.shareSvgPath = argv[i + 1];
+            i += 2;
           } else if (next === "--days" && argv[i + 1]) {
             const parsed = Number(argv[i + 1]);
             if (Number.isFinite(parsed) && parsed >= 0) result.auditDays = parsed;
@@ -258,7 +272,7 @@ function openUrlInBrowser(url: string): void {
 function printHelp(): void {
   const helpText = [
     "",
-    "AgentShunt v0.2.0  Local Chrome DevTools and runtime firewall for AI coding agents",
+    "AgentShunt v0.3.0  Local Chrome DevTools and runtime firewall for AI coding agents",
     "",
     "Usage:",
     "  agentshunt start [options]          Start standalone proxy and open DevTools UI",
@@ -275,6 +289,8 @@ function printHelp(): void {
     "  --replay                            Serve recorded responses locally at $0.00 cost",
     "  --days <count>                      For audit: scan logs modified in last N days (default: 14)",
     "  --top <count>                       For audit: max incidents to print (default: 5)",
+    "  --share                             For audit: print a privacy safe shareable stats card",
+    "  --share-svg <file>                  For audit: save a 1200x630 dark mode SVG stats card",
     "  --json                              For audit: print machine readable JSON report",
     "  --no-env                            Disable automatic .env secret vault loading",
     "  --no-open                           Do not auto-open the DevTools UI in browser",
@@ -296,13 +312,23 @@ async function main(): Promise<void> {
     return;
   }
   if (args.mode === "version") {
-    process.stdout.write("0.2.0\n");
+    process.stdout.write("0.3.0\n");
     return;
   }
   if (args.mode === "audit") {
     const report = auditLogs(args.auditPath, { days: args.auditDays });
+    if (args.shareSvgPath) {
+      const targetSvg = path.resolve(args.shareSvgPath);
+      fs.mkdirSync(path.dirname(targetSvg), { recursive: true });
+      fs.writeFileSync(targetSvg, renderAuditShareSvg(report), "utf8");
+      if (!args.json) {
+        process.stdout.write(`  Saved privacy safe SVG card to ${targetSvg}\n`);
+      }
+    }
     if (args.json) {
       process.stdout.write(JSON.stringify(report, null, 2) + "\n");
+    } else if (args.share) {
+      process.stdout.write(formatAuditShareCard(report));
     } else {
       process.stdout.write(formatAuditReportTerminal(report, { top: args.auditTop }));
     }

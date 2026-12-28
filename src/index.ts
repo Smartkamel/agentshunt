@@ -13,7 +13,9 @@ export {
   auditLogs,
   auditSessionFile,
   discoverDefaultLogFiles,
-  formatAuditReportTerminal
+  formatAuditReportTerminal,
+  formatAuditShareCard,
+  renderAuditShareSvg
 } from "./audit.js";
 export type {
   AuditCacheIncident,
