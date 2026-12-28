@@ -19,6 +19,8 @@ npx agentshunt audit
 npx agentshunt audit ./path/to/session.jsonl --json
 ```
 
+Prefer zero install? Drop any `.jsonl` transcript into the 100% client side browser auditor on [Hugging Face Spaces](https://huggingface.co/spaces/smartkamel/agentshunt) (files stay inside your browser and never leave your machine).
+
 ## Try the live proxy demo in 5 seconds (no API key needed)
 
 ```bash
