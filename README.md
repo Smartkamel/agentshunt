@@ -3,6 +3,7 @@
 [![npm version](https://img.shields.io/npm/v/agentshunt.svg)](https://www.npmjs.com/package/agentshunt)
 [![CI](https://github.com/Smartkamel/agentshunt/actions/workflows/ci.yml/badge.svg)](https://github.com/Smartkamel/agentshunt/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![AgentShunt MCP server](https://glama.ai/mcp/servers/Smartkamel/agentshunt/badges/score.svg)](https://glama.ai/mcp/servers/Smartkamel/agentshunt)
 
 Local Chrome DevTools and runtime firewall for AI coding agents.
 
@@ -103,6 +104,8 @@ Exposed MCP tools:
 * `list_cache_breaks`: List idle TTL expiries and mid session prefix breaks sorted by estimated wasted USD.
 * `scan_text_secrets`: Scan text for API keys, tokens, database URLs, JWTs, or private keys and return masked findings plus a redacted copy.
 * `check_mcp_schema_drift`: Diff two serialized tool definition arrays to spot pure tool reordering or schema edits that break prompt caching.
+
+You can also inspect [AgentShunt on Glama](https://glama.ai/mcp/servers/Smartkamel/agentshunt) to browse the exposed tool schemas, view its quality score, or test the server online with the [Glama MCP Inspector](https://glama.ai/mcp/inspector).
 
 ## What AgentShunt does
 
