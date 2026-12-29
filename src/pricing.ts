@@ -15,9 +15,17 @@ export interface ModelPricing {
  * Per-million-token USD pricing table ordered from most specific prefix to least specific.
  */
 const MODEL_PRICING_TABLE: Array<[string, ModelPricing]> = [
-  // Anthropic Claude 4.x & 3.x
+  // Anthropic Claude 5.x, 4.x & 3.x (most specific prefixes first)
+  ["claude-opus-5-6", { inputPerMillion: 4.0, outputPerMillion: 20.0, cacheReadPerMillion: 0.2, cacheWritePerMillion: 5.0 }],
+  ["claude-opus-5-5", { inputPerMillion: 4.0, outputPerMillion: 20.0, cacheReadPerMillion: 0.2, cacheWritePerMillion: 5.0 }],
+  ["claude-opus-5", { inputPerMillion: 5.0, outputPerMillion: 25.0, cacheReadPerMillion: 0.5, cacheWritePerMillion: 6.25 }],
+  ["claude-sonnet-5-6", { inputPerMillion: 2.0, outputPerMillion: 10.0, cacheReadPerMillion: 0.1, cacheWritePerMillion: 2.5 }],
+  ["claude-sonnet-5-5", { inputPerMillion: 2.0, outputPerMillion: 10.0, cacheReadPerMillion: 0.1, cacheWritePerMillion: 2.5 }],
+  ["claude-opus-4-8", { inputPerMillion: 5.0, outputPerMillion: 25.0, cacheReadPerMillion: 0.5, cacheWritePerMillion: 6.25 }],
+  ["claude-opus-4-7", { inputPerMillion: 5.0, outputPerMillion: 25.0, cacheReadPerMillion: 0.5, cacheWritePerMillion: 6.25 }],
   ["claude-opus-4-6", { inputPerMillion: 5.0, outputPerMillion: 25.0, cacheReadPerMillion: 0.5, cacheWritePerMillion: 6.25 }],
   ["claude-opus-4-5", { inputPerMillion: 5.0, outputPerMillion: 25.0, cacheReadPerMillion: 0.5, cacheWritePerMillion: 6.25 }],
+  ["claude-opus-4-1", { inputPerMillion: 15.0, outputPerMillion: 75.0, cacheReadPerMillion: 1.5, cacheWritePerMillion: 18.75 }],
   ["claude-opus-4", { inputPerMillion: 15.0, outputPerMillion: 75.0, cacheReadPerMillion: 1.5, cacheWritePerMillion: 18.75 }],
   ["claude-sonnet-4-6", { inputPerMillion: 3.0, outputPerMillion: 15.0, cacheReadPerMillion: 0.3, cacheWritePerMillion: 3.75 }],
   ["claude-sonnet-4-5", { inputPerMillion: 3.0, outputPerMillion: 15.0, cacheReadPerMillion: 0.3, cacheWritePerMillion: 3.75 }],
@@ -82,7 +90,12 @@ export function lookupModelPricing(rawModel: string): {
   }
   const normalized = normalizeModelName(rawModel);
   for (const [prefix, pricing] of MODEL_PRICING_TABLE) {
-    if (normalized === prefix || normalized.startsWith(prefix)) {
+    if (
+      normalized === prefix ||
+      normalized.startsWith(`${prefix}-`) ||
+      normalized.startsWith(`${prefix}@`) ||
+      normalized.startsWith(`${prefix}:`)
+    ) {
       return { pricing, known: true };
     }
   }

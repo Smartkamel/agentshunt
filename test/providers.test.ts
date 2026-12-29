@@ -114,4 +114,61 @@ describe("Providers & Pricing", () => {
     expect(res.usage.inputTokens).toBe(1000);
     expect(res.usage.outputTokens).toBe(500);
   });
+
+  test("prices newer Claude and GPT variants accurately without broad prefix collisions", () => {
+    const opus48 = calculateCost("claude-opus-4-8", {
+      inputTokens: 10_000,
+      cacheReadTokens: 5_000,
+      cacheWriteTokens: 0,
+      outputTokens: 1_000
+    });
+    expect(opus48.knownPricing).toBe(true);
+    expect(opus48.totalUsd).toBeCloseTo(0.0775, 5);
+    expect(opus48.savedByCacheUsd).toBeCloseTo(0.0225, 5);
+
+    const opus4Dated = calculateCost("claude-opus-4-20250514", {
+      inputTokens: 10_000,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+      outputTokens: 1_000
+    });
+    expect(opus4Dated.totalUsd).toBeCloseTo(0.225, 5);
+
+    const opus56 = calculateCost("claude-opus-5-6", {
+      inputTokens: 100_000,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+      outputTokens: 10_000
+    });
+    expect(opus56.knownPricing).toBe(true);
+    expect(opus56.totalUsd).toBeCloseTo(0.6, 5);
+
+    const sonnet55 = calculateCost("claude-sonnet-5-5", {
+      inputTokens: 100_000,
+      cacheReadTokens: 100_000,
+      cacheWriteTokens: 0,
+      outputTokens: 0
+    });
+    expect(sonnet55.knownPricing).toBe(true);
+    expect(sonnet55.totalUsd).toBeCloseTo(0.21, 5);
+    expect(sonnet55.savedByCacheUsd).toBeCloseTo(0.19, 5);
+
+    const gpt4oMini = calculateCost("gpt-4o-mini", {
+      inputTokens: 1_000_000,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+      outputTokens: 1_000_000
+    });
+    expect(gpt4oMini.knownPricing).toBe(true);
+    expect(gpt4oMini.totalUsd).toBeCloseTo(0.75, 5);
+
+    // Delimiter boundary prevents prefix matching unrelated suffixes like claude-opus-40
+    const unknownOpus = calculateCost("claude-opus-40", {
+      inputTokens: 1_000_000,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+      outputTokens: 0
+    });
+    expect(unknownOpus.knownPricing).toBe(false);
+  });
 });
