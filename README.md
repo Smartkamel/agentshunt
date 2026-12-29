@@ -74,6 +74,36 @@ export GEMINI_BASE_URL="http://127.0.0.1:4040/gemini"
 
 Root provider paths (`/v1/messages`, `/v1/chat/completions`, `/v1/responses`, `/v1beta/models/...`) are also routed automatically without a prefix.
 
+## Use as an MCP Server
+
+AgentShunt ships with a zero dependency local stdio MCP server so Claude Code, Cursor, Windsurf, or any MCP client can audit coding sessions, inspect prompt cache breaks, scan snippets for secrets, and check tool schema drift directly inside a conversation.
+
+Add it to Claude Code in one command:
+
+```bash
+claude mcp add agentshunt -- npx -y agentshunt mcp
+```
+
+Or add it to `.mcp.json` or `claude_desktop_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "agentshunt": {
+      "command": "npx",
+      "args": ["-y", "agentshunt", "mcp"]
+    }
+  }
+}
+```
+
+Exposed MCP tools:
+
+* `audit_coding_sessions`: Audit local Claude Code, Codex, or AgentShunt JSONL transcripts offline for spend, cache savings, loops, and masked secret hits.
+* `list_cache_breaks`: List idle TTL expiries and mid session prefix breaks sorted by estimated wasted USD.
+* `scan_text_secrets`: Scan text for API keys, tokens, database URLs, JWTs, or private keys and return masked findings plus a redacted copy.
+* `check_mcp_schema_drift`: Diff two serialized tool definition arrays to spot pure tool reordering or schema edits that break prompt caching.
+
 ## What AgentShunt does
 
 ### Prompt Cache Breakpoint Analyzer and MCP Tool Schema Drift
@@ -115,6 +145,7 @@ Sanitized session traces are stored locally in `~/.agentshunt/sessions/*.jsonl`.
 agentshunt start [options]          Start standalone proxy and open DevTools UI
 agentshunt demo [options]           Start proxy and stream a 7 turn live demo
 agentshunt audit [path] [options]   Audit local Claude Code / Codex / AgentShunt JSONL logs
+agentshunt mcp                      Start local stdio MCP server for coding agents
 agentshunt [options] -- <cmd...>    Wrap an agent command with transparent proxy env
 
 Options:

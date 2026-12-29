@@ -41,4 +41,16 @@ export {
 } from "./providers.js";
 export { SessionStore } from "./store.js";
 export { runDemoScenario } from "./demo.js";
+export {
+  AGENTSHUNT_VERSION,
+  MCP_TOOLS,
+  handleMcpRequest,
+  startMcpStdioServer
+} from "./mcp.js";
+export type {
+  JsonRpcError,
+  JsonRpcRequest,
+  JsonRpcResponse,
+  McpToolDefinition
+} from "./mcp.js";
 export * from "./types.js";

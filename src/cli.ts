@@ -9,10 +9,11 @@ import {
   renderAuditShareSvg
 } from "./audit.js";
 import { runDemoScenario } from "./demo.js";
+import { AGENTSHUNT_VERSION, startMcpStdioServer } from "./mcp.js";
 import { AgentShuntServer } from "./proxy.js";
 
 interface CliArgs {
-  mode: "start" | "demo" | "wrap" | "audit" | "help" | "version";
+  mode: "start" | "demo" | "wrap" | "audit" | "mcp" | "help" | "version";
   port: number;
   host: string;
   budget: number | null;
@@ -156,6 +157,10 @@ function parseArgs(argv: string[]): CliArgs {
         i += 1;
         continue;
       }
+      if (arg === "mcp") {
+        result.mode = "mcp";
+        return result;
+      }
       if (arg === "audit") {
         result.mode = "audit";
         i += 1;
@@ -272,12 +277,13 @@ function openUrlInBrowser(url: string): void {
 function printHelp(): void {
   const helpText = [
     "",
-    "AgentShunt v0.3.0  Local Chrome DevTools and runtime firewall for AI coding agents",
+    `AgentShunt v${AGENTSHUNT_VERSION}  Local Chrome DevTools and runtime firewall for AI coding agents`,
     "",
     "Usage:",
     "  agentshunt start [options]          Start standalone proxy and open DevTools UI",
     "  agentshunt demo [options]           Start proxy and stream a 7-turn live demo",
     "  agentshunt audit [path] [options]   Audit local Claude Code / Codex / AgentShunt JSONL logs",
+    "  agentshunt mcp                      Start local stdio MCP server for coding agents",
     "  agentshunt [options] -- <cmd...>    Wrap an agent command with transparent proxy env",
     "  agentshunt claude                   Shortcut wrapper for Claude Code / Codex / Gemini CLI",
     "",
@@ -312,7 +318,11 @@ async function main(): Promise<void> {
     return;
   }
   if (args.mode === "version") {
-    process.stdout.write("0.3.0\n");
+    process.stdout.write(`${AGENTSHUNT_VERSION}\n`);
+    return;
+  }
+  if (args.mode === "mcp") {
+    startMcpStdioServer();
     return;
   }
   if (args.mode === "audit") {

@@ -1,6 +1,6 @@
 {
   "name": "agentshunt",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "description": "Local Chrome DevTools and runtime firewall for AI coding agents. Inspect live turns, debug prompt cache breaks, redact .env secrets both ways, and stop runaway loops.",
   "type": "module",
   "license": "MIT",
@@ -24,7 +24,8 @@
     "llm",
     "prompt-cache",
     "secret-redaction",
-    "mcp"
+    "mcp",
+    "mcp-server"
   ],
   "bin": {
     "agentshunt": "dist/cli.js"
