@@ -8,7 +8,7 @@ import {
 import { detectToolSchemaDrift } from "./context-diff.js";
 import { SecretVault } from "./vault.js";
 
-export const AGENTSHUNT_VERSION = "0.4.0";
+export const AGENTSHUNT_VERSION = "0.4.1";
 
 const SUPPORTED_PROTOCOL_VERSIONS = new Set(["2025-03-26", "2024-11-05"]);
 const DEFAULT_PROTOCOL_VERSION = "2025-03-26";
