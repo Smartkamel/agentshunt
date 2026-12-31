@@ -15,6 +15,7 @@ export {
   discoverDefaultLogFiles,
   formatAuditReportTerminal,
   formatAuditShareCard,
+  renderAuditReportHtml,
   renderAuditShareSvg
 } from "./audit.js";
 export type {
@@ -25,7 +26,8 @@ export type {
   AuditSecretSummary,
   AuditSessionResult,
   AuditSourceKind,
-  CacheWasteKind
+  CacheWasteKind,
+  HtmlReportOptions
 } from "./audit.js";
 export {
   calculateCost,

@@ -17,10 +17,14 @@ Scan your existing local Claude Code (`~/.claude/projects/`), Codex (`~/.codex/s
 
 ```bash
 npx agentshunt audit
+npx agentshunt report --no-open
+npx agentshunt audit --html ./agentshunt-report.html --privacy
 npx agentshunt audit --share
 npx agentshunt audit --share-svg ./audit-card.svg
 npx agentshunt audit ./path/to/session.jsonl --json
 ```
+
+`agentshunt report` generates a self contained offline single file HTML dashboard with searchable sessions, sortable cost and cache hit columns, cache break filters, runaway tool loops, masked secret hits, and one click JSON export. Pass `--privacy` to anonymize session names and omit masked previews before sharing.
 
 Prefer zero install? Drop any `.jsonl` transcript into the 100% client side browser auditor on [Hugging Face Spaces](https://huggingface.co/spaces/smartkamel/agentshunt) (files stay inside your browser and never leave your machine).
 
@@ -148,6 +152,7 @@ Sanitized session traces are stored locally in `~/.agentshunt/sessions/*.jsonl`.
 agentshunt start [options]          Start standalone proxy and open DevTools UI
 agentshunt demo [options]           Start proxy and stream a 7 turn live demo
 agentshunt audit [path] [options]   Audit local Claude Code / Codex / AgentShunt JSONL logs
+agentshunt report [path] [options]  Generate an interactive single file HTML audit report
 agentshunt mcp                      Start local stdio MCP server for coding agents
 agentshunt [options] -- <cmd...>    Wrap an agent command with transparent proxy env
 
@@ -161,6 +166,8 @@ Options:
   --top <count>                     For audit: max incidents to print (default: 5)
   --share                           For audit: print a privacy safe shareable stats card
   --share-svg <file>                For audit: save a 1200x630 dark mode SVG stats card
+  --html, -o, --output <file>       For audit/report: save interactive single file HTML report
+  --privacy                         For HTML report: omit session names and secret previews
   --json                            For audit: print machine readable JSON report
   --no-env                          Skip automatic .env secret loading
   --no-open                         Do not auto open the browser

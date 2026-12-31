@@ -5,6 +5,8 @@ import path from "node:path";
 import { calculateCost, lookupModelPricing, roundUsd } from "./pricing.js";
 import type { RedactionEvent, TokenUsage } from "./types.js";
 import { SecretVault } from "./vault.js";
+export { renderAuditReportHtml } from "./html-report.js";
+export type { HtmlReportOptions } from "./html-report.js";
 
 export type AuditSourceKind = "claude-code" | "agentshunt" | "codex" | "generic";
 

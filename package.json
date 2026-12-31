@@ -1,6 +1,6 @@
 {
   "name": "agentshunt",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "mcpName": "io.github.Smartkamel/agentshunt",
   "description": "Local Chrome DevTools and runtime firewall for AI coding agents. Inspect live turns, debug prompt cache breaks, redact .env secrets both ways, and stop runaway loops.",
   "type": "module",
