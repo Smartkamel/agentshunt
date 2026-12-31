@@ -26,6 +26,8 @@ npx agentshunt audit ./path/to/session.jsonl --json
 
 `agentshunt report` generates a self contained offline single file HTML dashboard with searchable sessions, sortable cost and cache hit columns, cache break filters, runaway tool loops, masked secret hits, and one click JSON export. Pass `--privacy` to anonymize session names and omit masked previews before sharing.
 
+Browse a live sample output directly in your browser: [Interactive HTML Audit Report Demo](https://smartkamel.github.io/agentshunt/).
+
 Prefer zero install? Drop any `.jsonl` transcript into the 100% client side browser auditor on [Hugging Face Spaces](https://huggingface.co/spaces/smartkamel/agentshunt) (files stay inside your browser and never leave your machine).
 
 ## Try the live proxy demo in 5 seconds (no API key needed)
