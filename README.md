@@ -30,6 +30,23 @@ Browse a live sample output directly in your browser: [Interactive HTML Audit Re
 
 Prefer zero install? Drop any `.jsonl` transcript into the 100% client side browser auditor on [Hugging Face Spaces](https://huggingface.co/spaces/smartkamel/agentshunt) (files stay inside your browser and never leave your machine).
 
+### Scrub leaked secrets from existing transcripts
+
+Clean historical API keys, JWTs, database URLs, and private keys out of local JSONL transcripts offline. Running `agentshunt scrub` defaults to a dry run preview that reports dominant secret categories and per file hit counts without touching disk:
+
+```bash
+# 1. Preview dominant categories and per file counts (modifies nothing)
+npx agentshunt scrub
+
+# 2. Write sanitized copies and scrub-manifest.json to a separate folder
+npx agentshunt scrub --output-dir ./scrubbed-logs
+
+# 3. Or rewrite only dirty transcripts in place after saving .agentshunt.bak backups
+npx agentshunt scrub --write
+```
+
+Every rewritten JSON line is parsed, scrubbed recursively across string values, serialized back to JSON, and verified with `JSON.parse` before an atomic rename. In `--output-dir` mode, original transcripts stay untouched and `scrub-manifest.json` records per file counts, categories, and SHA256 before and after digests so every sweep is verifiable after the fact. Pass `--env` to also redact sensitive values loaded from local `.env` files.
+
 ## Try the live proxy demo in 5 seconds (no API key needed)
 
 ```bash
@@ -110,6 +127,7 @@ Exposed MCP tools:
 * `list_cache_breaks`: List idle TTL expiries and mid session prefix breaks sorted by estimated wasted USD.
 * `scan_text_secrets`: Scan text for API keys, tokens, database URLs, JWTs, or private keys and return masked findings plus a redacted copy.
 * `check_mcp_schema_drift`: Diff two serialized tool definition arrays to spot pure tool reordering or schema edits that break prompt caching.
+* `scrub_coding_sessions`: Preview or copy scrub leaked secrets from local JSONL transcripts into a separate output directory with a verifiable `scrub-manifest.json` report.
 
 You can also inspect [AgentShunt on Glama](https://glama.ai/mcp/servers/Smartkamel/agentshunt) to browse the exposed tool schemas, view its quality score, or test the server online with the [Glama MCP Inspector](https://glama.ai/mcp/inspector).
 
@@ -155,6 +173,7 @@ agentshunt start [options]          Start standalone proxy and open DevTools UI
 agentshunt demo [options]           Start proxy and stream a 7 turn live demo
 agentshunt audit [path] [options]   Audit local Claude Code / Codex / AgentShunt JSONL logs
 agentshunt report [path] [options]  Generate an interactive single file HTML audit report
+agentshunt scrub [path] [options]   Scrub leaked secrets from local JSONL transcripts (dry run default)
 agentshunt mcp                      Start local stdio MCP server for coding agents
 agentshunt [options] -- <cmd...>    Wrap an agent command with transparent proxy env
 
@@ -169,8 +188,14 @@ Options:
   --share                           For audit: print a privacy safe shareable stats card
   --share-svg <file>                For audit: save a 1200x630 dark mode SVG stats card
   --html, -o, --output <file>       For audit/report: save interactive single file HTML report
-  --privacy                         For HTML report: omit session names and secret previews
-  --json                            For audit: print machine readable JSON report
+  --output-dir, -o <dir>            For scrub: write sanitized copies and manifest without touching originals
+  --write                           For scrub: rewrite dirty transcripts in place with .agentshunt.bak backups
+  --dirty-only                      For scrub with --output-dir: copy only files that contained secrets
+  --no-backup                       For scrub with --write: skip creating .agentshunt.bak backups
+  --env                             For scrub: also redact sensitive values from local .env files
+  --manifest <file>                 For scrub: write verifiable JSON redaction manifest to a file
+  --privacy                         For report/scrub: omit session names and secret previews
+  --json                            For audit/scrub: print machine readable JSON report
   --no-env                          Skip automatic .env secret loading
   --no-open                         Do not auto open the browser
   --anthropic-upstream <url>        Custom Anthropic upstream URL

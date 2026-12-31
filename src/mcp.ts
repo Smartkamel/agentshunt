@@ -6,9 +6,10 @@ import {
   type CacheWasteKind
 } from "./audit.js";
 import { detectToolSchemaDrift } from "./context-diff.js";
+import { formatScrubReportTerminal, scrubLogs } from "./scrub.js";
 import { SecretVault } from "./vault.js";
 
-export const AGENTSHUNT_VERSION = "0.5.0";
+export const AGENTSHUNT_VERSION = "0.6.0";
 
 const SUPPORTED_PROTOCOL_VERSIONS = new Set(["2025-03-26", "2024-11-05"]);
 const DEFAULT_PROTOCOL_VERSION = "2025-03-26";
@@ -135,6 +136,47 @@ export const MCP_TOOLS: McpToolDefinition[] = [
         }
       },
       required: ["previousToolsJson", "currentToolsJson"],
+      additionalProperties: false
+    }
+  },
+  {
+    name: "scrub_coding_sessions",
+    description:
+      "Preview or copy scrub leaked secrets from local Claude Code, Codex, or AgentShunt JSONL transcripts offline. Runs in non destructive dry run mode by default, or writes sanitized copies plus scrub-manifest.json to outputDir without modifying originals.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        path: {
+          type: "string",
+          description:
+            "Optional path to a specific JSONL transcript file or directory. Defaults to ~/.claude/projects, ~/.codex/sessions, and ~/.agentshunt/sessions."
+        },
+        days: {
+          type: "number",
+          description:
+            "Scan log files modified within the last N days (default: 0 for all history)."
+        },
+        outputDir: {
+          type: "string",
+          description:
+            "Optional output directory for copy mode. Writes sanitized copies and scrub-manifest.json there while leaving original transcripts untouched."
+        },
+        dirtyOnly: {
+          type: "boolean",
+          description:
+            "When outputDir is set, copy only transcript files that contained secrets (default: false)."
+        },
+        loadEnv: {
+          type: "boolean",
+          description:
+            "Also redact sensitive values loaded from local .env files in the working directory (default: false)."
+        },
+        privacy: {
+          type: "boolean",
+          description:
+            "Omit file paths, session labels, and masked secret previews from the returned report (default: false)."
+        }
+      },
       additionalProperties: false
     }
   }
@@ -378,6 +420,47 @@ function callTool(
           summary: `Tool schema drift detected (${reasons.join("; ")}). Sort and freeze tool definitions across turns to preserve prompt caching.`,
           drift
         })
+      };
+    }
+
+    if (name === "scrub_coding_sessions") {
+      const targetPath = asOptionalString(args["path"], "path");
+      const days = asOptionalNumber(args["days"], "days", 0) ?? 0;
+      const outputDir = asOptionalString(args["outputDir"], "outputDir");
+      const dirtyOnly = asOptionalBoolean(args["dirtyOnly"], "dirtyOnly") ?? false;
+      const loadEnv = asOptionalBoolean(args["loadEnv"], "loadEnv") ?? false;
+      const privacy = asOptionalBoolean(args["privacy"], "privacy") ?? false;
+
+      let report;
+      try {
+        report = scrubLogs(targetPath, {
+          days,
+          outputDir,
+          dirtyOnly,
+          loadEnv,
+          privacySafe: privacy
+        });
+      } catch (err) {
+        return {
+          ok: true,
+          result: makeToolResult(
+            err instanceof Error ? err.message : String(err),
+            true
+          )
+        };
+      }
+
+      const formatted = formatScrubReportTerminal(report, {
+        targetHint: targetPath
+      });
+      return {
+        ok: true,
+        result: {
+          content: [
+            { type: "text", text: formatted.trim() },
+            { type: "text", text: JSON.stringify(report, null, 2) }
+          ]
+        }
       };
     }
 

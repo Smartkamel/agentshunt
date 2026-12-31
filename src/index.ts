@@ -44,6 +44,19 @@ export {
 export { SessionStore } from "./store.js";
 export { runDemoScenario } from "./demo.js";
 export {
+  scrubLogs,
+  scrubJsonlContent,
+  formatScrubReportTerminal
+} from "./scrub.js";
+export type {
+  ScrubCategoryCount,
+  ScrubContentResult,
+  ScrubFileResult,
+  ScrubMode,
+  ScrubOptions,
+  ScrubReport
+} from "./scrub.js";
+export {
   AGENTSHUNT_VERSION,
   MCP_TOOLS,
   handleMcpRequest,

@@ -111,7 +111,7 @@ function parseTimestampMs(raw: unknown): number | null {
   return null;
 }
 
-function collectJsonlFiles(
+export function collectJsonlFiles(
   dir: string,
   maxDepth: number,
   cutoffMs: number | null,
@@ -223,7 +223,7 @@ const FAST_SECRET_HINTS = [
   "eyJ"
 ];
 
-function mightContainSecret(line: string): boolean {
+export function mightContainSecret(line: string): boolean {
   for (const hint of FAST_SECRET_HINTS) {
     if (line.includes(hint)) return true;
   }
