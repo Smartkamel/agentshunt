@@ -5,6 +5,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![AgentShunt MCP server](https://glama.ai/mcp/servers/Smartkamel/agentshunt/badges/score.svg)](https://glama.ai/mcp/servers/Smartkamel/agentshunt)
 [![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-smartkamel-agentshunt-0a0573dd/badge.svg)](https://www.tensorblock.co/mcp/servers/github-smartkamel-agentshunt-0a0573dd)
+[![AgentShunt MCP on mcprush](https://mcprush.com/badge/agentshunt-mcp/score.svg)](https://mcprush.com/to/agentshunt-mcp?ref=badge)
 
 Local Chrome DevTools and runtime firewall for AI coding agents.
 
