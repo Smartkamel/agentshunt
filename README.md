@@ -48,6 +48,20 @@ npx agentshunt scrub --write
 
 Every rewritten JSON line is parsed, scrubbed recursively across string values, serialized back to JSON, and verified with `JSON.parse` before an atomic rename. In `--output-dir` mode, original transcripts stay untouched and `scrub-manifest.json` stamps both `scrubberVersion` and a 12 character SHA256 `rulesDigest` onto every file entry as well as the manifest root alongside SHA256 before and after digests so merged manifests remain traceable per file. Pass `--env` to also redact sensitive values loaded from local `.env` files.
 
+### Measure MCP server token tax and ordering stability
+
+Audit every local stdio MCP server configured in `.mcp.json`, `~/.claude.json`, `.cursor/mcp.json`, or `claude_desktop_config.json`, or probe any standalone server directly before adding it to your coding agent:
+
+```bash
+# Audit all configured local stdio MCP servers
+npx agentshunt mcp-audit
+
+# Or probe a single server directly across 2 spawns for ordering stability
+npx agentshunt mcp-audit --server memory -- npx -y @modelcontextprotocol/server-memory
+```
+
+`agentshunt mcp-audit` runs `initialize` plus `tools/list`, breaks down per turn token weight across `inputSchema`, `outputSchema`, `description`, and `instructions`, calculates 20 turn prompt cache overhead for Claude Opus and Sonnet (warm cached vs broken order), and flags servers whose tool ordering changes across restarts.
+
 ### Local Git pre push guard and GitHub Action
 
 Install a lightweight zero dependency Git hook to block accidental commits or pushes of `.agentshunt.bak` backups or leaked credentials:
@@ -150,6 +164,7 @@ Exposed MCP tools:
 * `scan_text_secrets`: Scan text for API keys, tokens, database URLs, JWTs, or private keys and return masked findings plus a redacted copy.
 * `check_mcp_schema_drift`: Diff two serialized tool definition arrays to spot pure tool reordering or schema edits that break prompt caching.
 * `scrub_coding_sessions`: Preview or copy scrub leaked secrets from local JSONL transcripts into a separate output directory with a verifiable `scrub-manifest.json` report.
+* `audit_mcp_servers`: Measure per turn tool schema token tax, `outputSchema` share, 20 turn prompt cache overhead, and `tools/list` ordering stability across local stdio MCP servers.
 
 You can also inspect [AgentShunt on Glama](https://glama.ai/mcp/servers/Smartkamel/agentshunt) to browse the exposed tool schemas, view its quality score, or test the server online with the [Glama MCP Inspector](https://glama.ai/mcp/inspector).
 
@@ -197,6 +212,7 @@ agentshunt audit [path] [options]   Audit local Claude Code / Codex / AgentShunt
 agentshunt report [path] [options]  Generate an interactive single file HTML audit report
 agentshunt scrub [path] [options]   Scrub leaked secrets from local JSONL transcripts (dry run default)
 agentshunt hook <install|run|uninstall>  Install or run local Git pre push secret and backup guard
+agentshunt mcp-audit [options] [-- cmd]  Measure MCP server tool schema token tax and order stability
 agentshunt mcp                      Start local stdio MCP server for coding agents
 agentshunt [options] -- <cmd...>    Wrap an agent command with transparent proxy env
 

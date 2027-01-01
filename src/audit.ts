@@ -15,10 +15,12 @@ export type { HtmlReportOptions } from "./html-report.js";
 
 export type AuditSourceKind = "claude-code" | "agentshunt" | "codex" | "generic";
 
-export type CacheWasteKind = "idle_expiry" | "prefix_break";
+export type CacheWasteKind = "idle_expiry" | "prefix_break" | "tail_break";
 
 export interface AuditCacheIncident {
   kind: CacheWasteKind;
+  breakDepth?: "head" | "tail";
+  previousCacheReadTokens?: number;
   sessionLabel: string;
   filePath: string;
   turnIndex: number;
@@ -61,6 +63,7 @@ export interface AuditSessionResult {
   cacheHitRatio: number;
   idleExpiryCount: number;
   prefixBreakCount: number;
+  tailBreakCount: number;
   loopCount: number;
   secretFindings: number;
 }
@@ -76,6 +79,8 @@ export interface AuditReport {
   idleExpiryWastedUsd: number;
   prefixBreakCount: number;
   prefixBreakWastedUsd: number;
+  tailBreakCount: number;
+  tailBreakWastedUsd: number;
   overallCacheHitRatio: number;
   totalInputTokens: number;
   totalOutputTokens: number;
@@ -478,12 +483,14 @@ export function auditSessionFile(
   let cacheWriteTokens = 0;
   let idleExpiryCount = 0;
   let prefixBreakCount = 0;
+  let tailBreakCount = 0;
 
   const cacheIncidents: AuditCacheIncident[] = [];
   const loopIncidents: AuditLoopIncident[] = [];
 
   let prevTurn: ParsedLogTurn | null = null;
   let prevPromptTokens = 0;
+  let prevCacheReadTokens = 0;
   let lastToolSig: string | null = null;
   let lastToolName = "";
   let toolStreak = 0;
@@ -510,6 +517,7 @@ export function auditSessionFile(
       wastedOnCacheUsd += wasted;
       cacheIncidents.push({
         kind: "prefix_break",
+        breakDepth: "head",
         sessionLabel: label,
         filePath,
         turnIndex: idx + 1,
@@ -541,6 +549,7 @@ export function auditSessionFile(
         wastedOnCacheUsd += wasted;
         cacheIncidents.push({
           kind: "idle_expiry",
+          breakDepth: "head",
           sessionLabel: label,
           filePath,
           turnIndex: idx + 1,
@@ -555,6 +564,7 @@ export function auditSessionFile(
         wastedOnCacheUsd += wasted;
         cacheIncidents.push({
           kind: "prefix_break",
+          breakDepth: "head",
           sessionLabel: label,
           filePath,
           turnIndex: idx + 1,
@@ -562,7 +572,40 @@ export function auditSessionFile(
           idleMinutes: gapMs !== null ? Math.round((gapMs / 60_000) * 10) / 10 : null,
           reloadedTokens: coldReloadTokens,
           wastedUsd: roundUsd(wasted),
-          reason: `Active session dropped to 0 cache read tokens (${coldReloadTokens.toLocaleString()} tokens reprocessed).`
+          reason: `Head zero read cache break: active session dropped to 0 cache read tokens (${coldReloadTokens.toLocaleString()} tokens reprocessed).`
+        });
+      }
+    } else if (
+      prevTurn &&
+      prevCacheReadTokens >= minColdReloadTokens &&
+      turn.usage.cacheReadTokens > 0 &&
+      turn.usage.cacheReadTokens <= Math.floor(prevCacheReadTokens * 0.65) &&
+      coldReloadTokens >= minColdReloadTokens
+    ) {
+      const gapMs =
+        turn.timestampMs !== null && prevTurn.timestampMs !== null
+          ? Math.max(0, turn.timestampMs - prevTurn.timestampMs)
+          : null;
+      if (gapMs === null || gapMs < idleThresholdMs) {
+        const wasted = estimateReloadWasteUsd(
+          turn.model,
+          turn.usage.inputTokens,
+          turn.usage.cacheWriteTokens
+        );
+        tailBreakCount += 1;
+        wastedOnCacheUsd += wasted;
+        cacheIncidents.push({
+          kind: "tail_break",
+          breakDepth: "tail",
+          previousCacheReadTokens: prevCacheReadTokens,
+          sessionLabel: label,
+          filePath,
+          turnIndex: idx + 1,
+          model: turn.model,
+          idleMinutes: gapMs !== null ? Math.round((gapMs / 60_000) * 10) / 10 : null,
+          reloadedTokens: coldReloadTokens,
+          wastedUsd: roundUsd(wasted),
+          reason: `Partial tail cache drop: cached prefix shrank from ${prevCacheReadTokens.toLocaleString()} to ${turn.usage.cacheReadTokens.toLocaleString()} tokens (${coldReloadTokens.toLocaleString()} tokens reprocessed while head stayed cached).`
         });
       }
     }
@@ -589,6 +632,7 @@ export function auditSessionFile(
 
     prevTurn = turn;
     prevPromptTokens = currPromptTokens;
+    prevCacheReadTokens = turn.usage.cacheReadTokens;
   });
 
   if (toolStreak >= 3) {
@@ -621,6 +665,7 @@ export function auditSessionFile(
       cacheHitRatio,
       idleExpiryCount,
       prefixBreakCount,
+      tailBreakCount,
       loopCount: loopIncidents.length,
       secretFindings
     },
@@ -681,6 +726,8 @@ export function auditLogs(
   let idleExpiryWastedUsd = 0;
   let prefixBreakCount = 0;
   let prefixBreakWastedUsd = 0;
+  let tailBreakCount = 0;
+  let tailBreakWastedUsd = 0;
   let totalInputTokens = 0;
   let totalOutputTokens = 0;
   let totalCacheReadTokens = 0;
@@ -701,6 +748,7 @@ export function auditLogs(
     wastedOnCacheUsd += res.session.wastedOnCacheUsd;
     idleExpiryCount += res.session.idleExpiryCount;
     prefixBreakCount += res.session.prefixBreakCount;
+    tailBreakCount += res.session.tailBreakCount;
     totalInputTokens += res.session.inputTokens;
     totalOutputTokens += res.session.outputTokens;
     totalCacheReadTokens += res.session.cacheReadTokens;
@@ -709,6 +757,7 @@ export function auditLogs(
     for (const inc of res.cacheIncidents) {
       allCacheIncidents.push(inc);
       if (inc.kind === "idle_expiry") idleExpiryWastedUsd += inc.wastedUsd;
+      else if (inc.kind === "tail_break") tailBreakWastedUsd += inc.wastedUsd;
       else prefixBreakWastedUsd += inc.wastedUsd;
     }
     allLoops.push(...res.loopIncidents);
@@ -766,6 +815,8 @@ export function auditLogs(
     idleExpiryWastedUsd: roundUsd(idleExpiryWastedUsd),
     prefixBreakCount,
     prefixBreakWastedUsd: roundUsd(prefixBreakWastedUsd),
+    tailBreakCount,
+    tailBreakWastedUsd: roundUsd(tailBreakWastedUsd),
     overallCacheHitRatio,
     totalInputTokens,
     totalOutputTokens,
@@ -806,7 +857,8 @@ export function formatAuditReportTerminal(
     `  Saved by Prompt Cache:  $${report.savedByCacheUsd.toFixed(4)} (${pct}% prompt cache hit rate)`,
     `  Wasted on Cache Breaks: $${report.wastedOnCacheUsd.toFixed(4)}`,
     `    Idle TTL expiries:    ${report.idleExpiryCount} ($${report.idleExpiryWastedUsd.toFixed(4)})`,
-    `    Mid session breaks:   ${report.prefixBreakCount} ($${report.prefixBreakWastedUsd.toFixed(4)})`,
+    `    Head zero read breaks:${report.prefixBreakCount} ($${report.prefixBreakWastedUsd.toFixed(4)})`,
+    `    Tail partial drops:   ${report.tailBreakCount} ($${report.tailBreakWastedUsd.toFixed(4)})`,
     `  Repeated Tool Loops:    ${report.loopIncidents.length}`,
     `  Unredacted Secret Hits: ${report.secretSummaries.reduce((s, x) => s + x.occurrences, 0)}`,
     ""
@@ -815,7 +867,12 @@ export function formatAuditReportTerminal(
   if (report.cacheIncidents.length > 0) {
     lines.push(`  Top Cache Cold Reloads & Breaks (showing ${Math.min(top, report.cacheIncidents.length)} of ${report.cacheIncidents.length}):`);
     for (const inc of report.cacheIncidents.slice(0, top)) {
-      const tag = inc.kind === "idle_expiry" ? "IDLE" : "BREAK";
+      const tag =
+        inc.kind === "idle_expiry"
+          ? "IDLE"
+          : inc.kind === "tail_break"
+            ? "TAIL"
+            : "BREAK";
       lines.push(
         `    [${tag}] $${inc.wastedUsd.toFixed(4)} wasted | ${inc.reloadedTokens.toLocaleString()} tok | turn #${inc.turnIndex} (${inc.sessionLabel})`
       );

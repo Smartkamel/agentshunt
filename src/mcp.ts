@@ -6,6 +6,7 @@ import {
   type CacheWasteKind
 } from "./audit.js";
 import { detectToolSchemaDrift } from "./context-diff.js";
+import { auditMcpServers, formatMcpAuditTerminal } from "./mcp-audit.js";
 import { formatScrubReportTerminal, scrubLogs } from "./scrub.js";
 import { SecretVault } from "./vault.js";
 import { AGENTSHUNT_VERSION } from "./version.js";
@@ -97,7 +98,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
         },
         kind: {
           type: "string",
-          enum: ["all", "idle_expiry", "prefix_break"],
+          enum: ["all", "idle_expiry", "prefix_break", "tail_break"],
           description: "Filter incidents by cache break kind (default: all)."
         }
       },
@@ -176,6 +177,31 @@ export const MCP_TOOLS: McpToolDefinition[] = [
           type: "boolean",
           description:
             "Omit file paths, session labels, and masked secret previews from the returned report (default: false)."
+        }
+      },
+      additionalProperties: false
+    }
+  },
+  {
+    name: "audit_mcp_servers",
+    description:
+      "Measure per turn tool schema token tax, outputSchema share, 20 turn prompt cache overhead, and deterministic tools/list ordering across configured local stdio MCP servers.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        configPath: {
+          type: "string",
+          description:
+            "Optional path to a specific MCP config JSON file (.mcp.json, ~/.claude.json, or claude_desktop_config.json)."
+        },
+        runs: {
+          type: "number",
+          description:
+            "Number of repeated initialize plus tools/list probes per server to check ordering stability (default: 2)."
+        },
+        timeoutMs: {
+          type: "number",
+          description: "Per probe timeout in milliseconds (default: 20000)."
         }
       },
       additionalProperties: false
@@ -263,6 +289,7 @@ function callTool(
         wastedOnCacheUsd: report.wastedOnCacheUsd,
         idleExpiryCount: report.idleExpiryCount,
         prefixBreakCount: report.prefixBreakCount,
+        tailBreakCount: report.tailBreakCount,
         overallCacheHitRatio: report.overallCacheHitRatio,
         loopCount: report.loopIncidents.length,
         secretFindings: report.secretSummaries.reduce((sum, s) => sum + s.occurrences, 0)
@@ -284,11 +311,17 @@ function callTool(
       const days = asOptionalNumber(args["days"], "days", 0) ?? 14;
       const limit = Math.floor(asOptionalNumber(args["limit"], "limit", 1) ?? 10);
       const kind = asOptionalString(args["kind"], "kind") ?? "all";
-      if (kind !== "all" && kind !== "idle_expiry" && kind !== "prefix_break") {
+      if (
+        kind !== "all" &&
+        kind !== "idle_expiry" &&
+        kind !== "prefix_break" &&
+        kind !== "tail_break"
+      ) {
         return {
           ok: false,
           code: -32602,
-          message: 'Parameter "kind" must be one of "all", "idle_expiry", or "prefix_break".'
+          message:
+            'Parameter "kind" must be one of "all", "idle_expiry", "prefix_break", or "tail_break".'
         };
       }
 
@@ -583,6 +616,67 @@ export function handleMcpRequest(msg: unknown): JsonRpcResponse | null {
   return makeError(id, -32601, `Method not found: ${method}`);
 }
 
+export async function handleMcpRequestAsync(
+  msg: unknown
+): Promise<JsonRpcResponse | null> {
+  if (
+    msg &&
+    typeof msg === "object" &&
+    !Array.isArray(msg) &&
+    (msg as Record<string, unknown>)["method"] === "tools/call"
+  ) {
+    const record = msg as Record<string, unknown>;
+    const rawId = record["id"];
+    const id: string | number | null =
+      typeof rawId === "string" || typeof rawId === "number" || rawId === null
+        ? rawId
+        : null;
+    const params =
+      record["params"] && typeof record["params"] === "object" && !Array.isArray(record["params"])
+        ? (record["params"] as Record<string, unknown>)
+        : {};
+    if (params["name"] === "audit_mcp_servers") {
+      const rawArgs = params["arguments"];
+      if (
+        rawArgs !== undefined &&
+        (rawArgs === null || typeof rawArgs !== "object" || Array.isArray(rawArgs))
+      ) {
+        return makeError(id, -32602, 'Invalid params: "arguments" must be an object.');
+      }
+      const args = (rawArgs as Record<string, unknown> | undefined) ?? {};
+      try {
+        const configPath = asOptionalString(args["configPath"], "configPath");
+        const runs = asOptionalNumber(args["runs"], "runs", 1) ?? 2;
+        const timeoutMs = asOptionalNumber(args["timeoutMs"], "timeoutMs", 1000) ?? 20_000;
+        const report = await auditMcpServers({ configPath, runs, timeoutMs });
+        return {
+          jsonrpc: "2.0",
+          id,
+          result: {
+            content: [
+              { type: "text", text: formatMcpAuditTerminal(report).trim() },
+              { type: "text", text: JSON.stringify(report, null, 2) }
+            ]
+          }
+        };
+      } catch (err) {
+        if (err instanceof TypeError) {
+          return makeError(id, -32602, err.message);
+        }
+        return {
+          jsonrpc: "2.0",
+          id,
+          result: makeToolResult(
+            err instanceof Error ? err.message : String(err),
+            true
+          )
+        };
+      }
+    }
+  }
+  return handleMcpRequest(msg);
+}
+
 type FramingMode = "ndjson" | "content-length";
 
 function writeFramedResponse(
@@ -621,17 +715,20 @@ export function startMcpStdioServer(
         writeFramedResponse(output, makeError(null, -32600, "Invalid Request"), framing);
         return;
       }
-      for (const item of parsed) {
-        const resp = handleMcpRequest(item);
-        if (resp) writeFramedResponse(output, resp, framing);
-      }
+      void (async () => {
+        for (const item of parsed) {
+          const resp = await handleMcpRequestAsync(item);
+          if (resp) writeFramedResponse(output, resp, framing);
+        }
+      })();
       return;
     }
 
-    const resp = handleMcpRequest(parsed);
-    if (resp) {
-      writeFramedResponse(output, resp, framing);
-    }
+    void handleMcpRequestAsync(parsed).then((resp) => {
+      if (resp) {
+        writeFramedResponse(output, resp, framing);
+      }
+    });
   };
 
   const drainBuffer = (): void => {

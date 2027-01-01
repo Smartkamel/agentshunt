@@ -86,8 +86,22 @@ export {
   AGENTSHUNT_VERSION,
   MCP_TOOLS,
   handleMcpRequest,
+  handleMcpRequestAsync,
   startMcpStdioServer
 } from "./mcp.js";
+export {
+  auditMcpServers,
+  discoverMcpConfigServers,
+  probeStdioMcpServer,
+  formatMcpAuditTerminal
+} from "./mcp-audit.js";
+export type {
+  McpAuditOptions,
+  McpAuditReport,
+  McpServerAuditResult,
+  McpServerSpec,
+  McpToolTokenStat
+} from "./mcp-audit.js";
 export type {
   JsonRpcError,
   JsonRpcRequest,

@@ -17,12 +17,20 @@ import {
   uninstallGitHook,
   type HookStage
 } from "./hook.js";
-import { AGENTSHUNT_VERSION, startMcpStdioServer } from "./mcp.js";
+import {
+  AGENTSHUNT_VERSION,
+  startMcpStdioServer
+} from "./mcp.js";
+import {
+  auditMcpServers,
+  formatMcpAuditTerminal,
+  type McpServerSpec
+} from "./mcp-audit.js";
 import { AgentShuntServer } from "./proxy.js";
 import { formatScrubReportTerminal, scrubLogs } from "./scrub.js";
 
 interface CliArgs {
-  mode: "start" | "demo" | "wrap" | "audit" | "report" | "scrub" | "hook" | "mcp" | "help" | "version";
+  mode: "start" | "demo" | "wrap" | "audit" | "report" | "scrub" | "hook" | "mcp-audit" | "mcp" | "help" | "version";
   port: number;
   host: string;
   budget: number | null;
@@ -49,6 +57,11 @@ interface CliArgs {
   hookAction: "install" | "uninstall" | "run";
   hookStage: HookStage;
   hookDir?: string;
+  mcpConfigPath?: string;
+  mcpServerName?: string;
+  mcpRuns: number;
+  mcpTimeoutMs: number;
+  mcpServerCommand: string[];
   json: boolean;
   anthropicUpstream?: string;
   openaiUpstream?: string;
@@ -78,6 +91,9 @@ function parseArgs(argv: string[]): CliArgs {
     privacySafe: false,
     hookAction: "install",
     hookStage: "pre-push",
+    mcpRuns: 2,
+    mcpTimeoutMs: 25_000,
+    mcpServerCommand: [],
     json: false,
     wrapCommand: []
   };
@@ -192,6 +208,40 @@ function parseArgs(argv: string[]): CliArgs {
         result.mode = "demo";
         i += 1;
         continue;
+      }
+      if (arg === "mcp-audit") {
+        result.mode = "mcp-audit";
+        i += 1;
+        while (i < argv.length) {
+          const next = argv[i]!;
+          if (next === "--") {
+            result.mcpServerCommand = argv.slice(i + 1);
+            break;
+          } else if (next === "--json") {
+            result.json = true;
+            i += 1;
+          } else if ((next === "--config" || next === "-c") && argv[i + 1]) {
+            result.mcpConfigPath = argv[i + 1];
+            i += 2;
+          } else if ((next === "--server" || next === "--name") && argv[i + 1]) {
+            result.mcpServerName = argv[i + 1];
+            i += 2;
+          } else if (next === "--runs" && argv[i + 1]) {
+            const parsed = Number(argv[i + 1]);
+            if (Number.isFinite(parsed) && parsed >= 1) result.mcpRuns = Math.floor(parsed);
+            i += 2;
+          } else if ((next === "--timeout" || next === "--timeout-ms") && argv[i + 1]) {
+            const parsed = Number(argv[i + 1]);
+            if (Number.isFinite(parsed) && parsed >= 1000) result.mcpTimeoutMs = Math.floor(parsed);
+            i += 2;
+          } else if (!next.startsWith("-") && !result.mcpConfigPath) {
+            result.mcpConfigPath = next;
+            i += 1;
+          } else {
+            i += 1;
+          }
+        }
+        return result;
       }
       if (arg === "mcp") {
         result.mode = "mcp";
@@ -411,6 +461,7 @@ function printHelp(): void {
     "  agentshunt report [path] [options]  Generate an interactive single file HTML audit report",
     "  agentshunt scrub [path] [options]   Scrub leaked secrets from local JSONL transcripts (dry run default)",
     "  agentshunt hook <install|run|uninstall>  Install or run local Git pre push secret and backup guard",
+    "  agentshunt mcp-audit [options] [-- cmd]  Measure MCP server tool schema token tax and order stability",
     "  agentshunt mcp                      Start local stdio MCP server for coding agents",
     "  agentshunt [options] -- <cmd...>    Wrap an agent command with transparent proxy env",
     "  agentshunt claude                   Shortcut wrapper for Claude Code / Codex / Gemini CLI",
@@ -459,6 +510,33 @@ async function main(): Promise<void> {
   }
   if (args.mode === "mcp") {
     startMcpStdioServer();
+    return;
+  }
+  if (args.mode === "mcp-audit") {
+    let explicitServers: McpServerSpec[] | undefined;
+    if (args.mcpServerCommand.length > 0) {
+      const cmd = args.mcpServerCommand[0]!;
+      const cmdArgs = args.mcpServerCommand.slice(1);
+      explicitServers = [
+        {
+          name: args.mcpServerName ?? cmd,
+          command: cmd,
+          args: cmdArgs,
+          source: "cli"
+        }
+      ];
+    }
+    const report = await auditMcpServers({
+      configPath: args.mcpConfigPath,
+      servers: explicitServers,
+      runs: args.mcpRuns,
+      timeoutMs: args.mcpTimeoutMs
+    });
+    if (args.json) {
+      process.stdout.write(JSON.stringify(report, null, 2) + "\n");
+    } else {
+      process.stdout.write(formatMcpAuditTerminal(report));
+    }
     return;
   }
   if (args.mode === "hook") {

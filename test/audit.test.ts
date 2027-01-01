@@ -277,6 +277,71 @@ describe("Offline Session Log Auditor (agentshunt audit)", () => {
     }
   });
 
+  test("separates head zero read breaks from partial tail cache drops", () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "agentshunt-head-tail-"));
+    const logFile = path.join(tmpDir, "head-tail.jsonl");
+    const lines = [
+      JSON.stringify({
+        type: "assistant",
+        timestamp: "2027-01-01T10:00:00.000Z",
+        message: {
+          id: "t1",
+          model: "claude-sonnet-4-6",
+          usage: { input_tokens: 1000, output_tokens: 100, cache_read_input_tokens: 0, cache_creation_input_tokens: 40000 },
+          content: [{ type: "text", text: "Turn 1 warm up" }]
+        }
+      }),
+      JSON.stringify({
+        type: "assistant",
+        timestamp: "2027-01-01T10:01:00.000Z",
+        message: {
+          id: "t2",
+          model: "claude-sonnet-4-6",
+          usage: { input_tokens: 500, output_tokens: 100, cache_read_input_tokens: 40000, cache_creation_input_tokens: 1500 },
+          content: [{ type: "text", text: "Turn 2 warm hit" }]
+        }
+      }),
+      // Turn 3: partial tail drop (head 18k still cached, 25k reprocessed)
+      JSON.stringify({
+        type: "assistant",
+        timestamp: "2027-01-01T10:02:00.000Z",
+        message: {
+          id: "t3",
+          model: "claude-sonnet-4-6",
+          usage: { input_tokens: 500, output_tokens: 100, cache_read_input_tokens: 18000, cache_creation_input_tokens: 25000 },
+          content: [{ type: "text", text: "Turn 3 tail drop" }]
+        }
+      }),
+      // Turn 4: full head zero read break
+      JSON.stringify({
+        type: "assistant",
+        timestamp: "2027-01-01T10:03:00.000Z",
+        message: {
+          id: "t4",
+          model: "claude-sonnet-4-6",
+          usage: { input_tokens: 800, output_tokens: 100, cache_read_input_tokens: 0, cache_creation_input_tokens: 45000 },
+          content: [{ type: "text", text: "Turn 4 head break" }]
+        }
+      })
+    ];
+    fs.writeFileSync(logFile, lines.join("\n") + "\n", "utf8");
+    try {
+      const report = auditLogs(logFile);
+      expect(report.tailBreakCount).toBe(1);
+      expect(report.prefixBreakCount).toBe(1);
+      const tailInc = report.cacheIncidents.find((i) => i.kind === "tail_break");
+      const headInc = report.cacheIncidents.find((i) => i.kind === "prefix_break");
+      expect(tailInc?.breakDepth).toBe("tail");
+      expect(tailInc?.previousCacheReadTokens).toBe(40000);
+      expect(headInc?.breakDepth).toBe("head");
+      const terminal = formatAuditReportTerminal(report);
+      expect(terminal).toContain("[TAIL]");
+      expect(terminal).toContain("Tail partial drops:");
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
   test("throws clean error on nonexistent explicit path", () => {
     expect(() => auditLogs("definitely_missing_dir_xyz_999")).toThrow(/not found/i);
   });

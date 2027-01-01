@@ -51,7 +51,7 @@ runs:
         if [ -f "${{ github.action_path }}/dist/cli.js" ]; then
           RUNNER=(node "${{ github.action_path }}/dist/cli.js")
         else
-          RUNNER=(npx --yes agentshunt@0.7.0)
+          RUNNER=(npx --yes agentshunt@0.8.0)
         fi
         "${RUNNER[@]}" scrub "$TARGET_PATH" --privacy
         REPORT_JSON="$("${RUNNER[@]}" scrub "$TARGET_PATH" --json --privacy)"

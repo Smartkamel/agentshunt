@@ -7,6 +7,7 @@ import {
   formatScrubReportTerminal,
   scrubLogs
 } from "../src/scrub.js";
+import { AGENTSHUNT_VERSION } from "../src/version.js";
 
 function makeSyntheticSecrets() {
   return {
@@ -294,16 +295,16 @@ describe("Offline Transcript Scrubber (agentshunt scrub)", () => {
       expect(parsed.mode).toBe("copy");
       expect(parsed.totalRedactions).toBe(5);
       expect(parsed.filesWritten).toBe(2);
-      expect(parsed.scrubberVersion).toBe("0.7.0");
+      expect(parsed.scrubberVersion).toBe(AGENTSHUNT_VERSION);
       expect(parsed.rulesDigest).toMatch(/^[a-f0-9]{12}$/);
       expect(fs.existsSync(path.join(outDir, "scrub-manifest.json"))).toBe(true);
       const manifest = JSON.parse(
         fs.readFileSync(path.join(outDir, "scrub-manifest.json"), "utf8")
       );
-      expect(manifest.scrubberVersion).toBe("0.7.0");
+      expect(manifest.scrubberVersion).toBe(AGENTSHUNT_VERSION);
       expect(manifest.rulesDigest).toMatch(/^[a-f0-9]{12}$/);
       expect(manifest.files.every((f: { scrubberVersion: string; rulesDigest: string }) =>
-        f.scrubberVersion === "0.7.0" && f.rulesDigest === manifest.rulesDigest
+        f.scrubberVersion === AGENTSHUNT_VERSION && f.rulesDigest === manifest.rulesDigest
       )).toBe(true);
     } finally {
       fs.rmSync(rootDir, { recursive: true, force: true });
@@ -374,7 +375,7 @@ describe("Offline Transcript Scrubber (agentshunt scrub)", () => {
 
       const terminal = formatScrubReportTerminal(dirReport);
       expect(terminal).toContain("3 distinct credential(s)");
-      expect(terminal).toContain("Rules Provenance:      v0.7.0");
+      expect(terminal).toContain(`Rules Provenance:      v${AGENTSHUNT_VERSION}`);
       expect(terminal).toContain("[ROTATE HIGH]");
       expect(terminal).toContain("https://github.com/Smartkamel/agentshunt");
     } finally {

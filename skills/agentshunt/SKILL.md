@@ -46,9 +46,16 @@ npx agentshunt scrub --write
 
 Remind the user that scrubbing cleans local files, while any `ROTATE HIGH` credential that already synced to cloud backups or exports should still be rotated.
 
-## 3. Connect as a Local Stdio MCP Server
+## 3. Measure MCP Server Token Tax and Connect via Stdio MCP
 
-Expose all five offline audit, cache break, secret scan, MCP tool schema drift, and transcript scrub tools directly inside Claude Code or any MCP client:
+Measure per turn tool schema token overhead, `outputSchema` share, and `tools/list` ordering determinism across your `.mcp.json`, `~/.claude.json`, or standalone MCP servers:
+
+```bash
+npx agentshunt mcp-audit
+npx agentshunt mcp-audit --server memory -- npx -y @modelcontextprotocol/server-memory
+```
+
+Expose all six offline audit, cache break, secret scan, MCP tool schema drift, transcript scrub, and MCP token tax tools directly inside Claude Code or any MCP client:
 
 ```bash
 claude mcp add agentshunt -- npx -y agentshunt mcp

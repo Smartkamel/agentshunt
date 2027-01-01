@@ -103,7 +103,8 @@ export function renderAuditReportHtml(
   const totalPromptTokens =
     report.totalInputTokens + report.totalCacheReadTokens + report.totalCacheWriteTokens;
   const cacheHitPct = (report.overallCacheHitRatio * 100).toFixed(1);
-  const totalCacheBreaks = report.idleExpiryCount + report.prefixBreakCount;
+  const totalCacheBreaks =
+    report.idleExpiryCount + report.prefixBreakCount + report.tailBreakCount;
 
   const clientPayload = {
     generatedAt,
@@ -119,6 +120,8 @@ export function renderAuditReportHtml(
       idleExpiryWastedUsd: report.idleExpiryWastedUsd,
       prefixBreakCount: report.prefixBreakCount,
       prefixBreakWastedUsd: report.prefixBreakWastedUsd,
+      tailBreakCount: report.tailBreakCount,
+      tailBreakWastedUsd: report.tailBreakWastedUsd,
       overallCacheHitRatio: report.overallCacheHitRatio,
       totalInputTokens: report.totalInputTokens,
       totalOutputTokens: report.totalOutputTokens,
@@ -194,7 +197,9 @@ export function renderAuditReportHtml(
             const badge =
               inc.kind === "idle_expiry"
                 ? `<span class="pill pill-idle">IDLE TTL</span>`
-                : `<span class="pill pill-break">PREFIX BREAK</span>`;
+                : inc.kind === "tail_break"
+                  ? `<span class="pill pill-tail">TAIL DROP</span>`
+                  : `<span class="pill pill-break">HEAD BREAK</span>`;
             return `<div class="incident-card" data-kind="${escapeHtml(inc.kind)}">
               <div class="incident-head">
                 ${badge}
@@ -447,6 +452,7 @@ export function renderAuditReportHtml(
     }
     .pill-src { background: #1e293b; color: #cbd5e1; }
     .pill-idle { background: rgba(251, 191, 36, 0.16); color: var(--warn); }
+    .pill-tail { background: rgba(56, 189, 248, 0.16); color: var(--accent); }
     .pill-break { background: rgba(248, 113, 113, 0.16); color: var(--bad); }
     .pill-bad { background: rgba(248, 113, 113, 0.16); color: var(--bad); }
     .incident-card {
@@ -540,7 +546,7 @@ export function renderAuditReportHtml(
       <div class="kpi">
         <div class="kpi-label">Wasted on Cache Breaks</div>
         <div class="kpi-val warn">$${report.wastedOnCacheUsd.toFixed(2)}</div>
-        <div class="kpi-sub">${totalCacheBreaks} events (${report.idleExpiryCount} idle, ${report.prefixBreakCount} prefix)</div>
+        <div class="kpi-sub">${totalCacheBreaks} events (${report.idleExpiryCount} idle, ${report.prefixBreakCount} head, ${report.tailBreakCount} tail)</div>
       </div>
       <div class="kpi">
         <div class="kpi-label">Repeated Tool Loops</div>
@@ -604,7 +610,8 @@ export function renderAuditReportHtml(
         <div class="controls">
           <button class="inc-btn active" data-kind="all" type="button">All (${sanitizedCacheIncidents.length})</button>
           <button class="inc-btn" data-kind="idle_expiry" type="button">Idle TTL (${report.idleExpiryCount})</button>
-          <button class="inc-btn" data-kind="prefix_break" type="button">Prefix Break (${report.prefixBreakCount})</button>
+          <button class="inc-btn" data-kind="prefix_break" type="button">Head Break (${report.prefixBreakCount})</button>
+          <button class="inc-btn" data-kind="tail_break" type="button">Tail Drop (${report.tailBreakCount})</button>
         </div>
       </div>
       <div id="incidents-list">${incidentsFallback}</div>
@@ -709,7 +716,9 @@ export function renderAuditReportHtml(
         box.innerHTML = filtered.slice(0, 100).map(function (inc) {
           var badge = inc.kind === "idle_expiry"
             ? '<span class="pill pill-idle">IDLE TTL</span>'
-            : '<span class="pill pill-break">PREFIX BREAK</span>';
+            : inc.kind === "tail_break"
+              ? '<span class="pill pill-tail">TAIL DROP</span>'
+              : '<span class="pill pill-break">HEAD BREAK</span>';
           return '<div class="incident-card">' +
             '<div class="incident-head">' +
             badge +

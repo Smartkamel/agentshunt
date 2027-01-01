@@ -78,7 +78,7 @@ describe("AgentShunt MCP server unit tests", () => {
     expect(ping).toEqual({ jsonrpc: "2.0", id: "p1", result: {} });
   });
 
-  test("tools/list exposes all 5 tools with valid inputSchema", () => {
+  test("tools/list exposes all 6 tools with valid inputSchema", () => {
     const resp = handleMcpRequest({ jsonrpc: "2.0", id: 2, method: "tools/list" });
     const result = resp?.result as { tools: typeof MCP_TOOLS };
     expect(result.tools.map((t) => t.name)).toEqual([
@@ -86,7 +86,8 @@ describe("AgentShunt MCP server unit tests", () => {
       "list_cache_breaks",
       "scan_text_secrets",
       "check_mcp_schema_drift",
-      "scrub_coding_sessions"
+      "scrub_coding_sessions",
+      "audit_mcp_servers"
     ]);
   });
 
