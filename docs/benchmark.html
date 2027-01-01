@@ -1,0 +1,783 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AgentShunt Interactive Prompt Cache Cost and Secret Triage Lab</title>
+  <style>
+    :root {
+      --bg: #070d1b;
+      --surface: #0f172a;
+      --surface-2: #111c33;
+      --border: #1e293b;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --good: #4ade80;
+      --warn: #fbbf24;
+      --bad: #f87171;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: radial-gradient(circle at top right, #111c38 0%, var(--bg) 52%);
+      color: var(--text);
+      font-family: var(--sans);
+      line-height: 1.5;
+      padding: 28px 20px 64px;
+    }
+    .wrap { max-width: 1180px; margin: 0 auto; }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 16px;
+      margin-bottom: 24px;
+      padding-bottom: 20px;
+      border-bottom: 1px solid var(--border);
+    }
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--accent);
+      background: rgba(56, 189, 248, 0.12);
+      border: 1px solid rgba(56, 189, 248, 0.28);
+      border-radius: 999px;
+      padding: 4px 12px;
+      margin-bottom: 10px;
+    }
+    h1 { margin: 0 0 6px; font-size: 28px; letter-spacing: -0.02em; }
+    h2 { margin: 0; font-size: 18px; }
+    .subtitle { margin: 0; color: var(--muted); font-size: 14px; max-width: 720px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    .btn, button {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      text-decoration: none;
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid #334155;
+      border-radius: 10px;
+      padding: 9px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      font-family: inherit;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+    .btn:hover, button:hover { border-color: var(--accent); background: #162444; }
+    .btn.star {
+      background: rgba(251, 191, 36, 0.14);
+      border-color: rgba(251, 191, 36, 0.45);
+      color: #fde68a;
+    }
+    .btn.star:hover { background: rgba(251, 191, 36, 0.24); border-color: var(--warn); }
+    .btn.primary, button.primary {
+      background: #0284c7;
+      border-color: #38bdf8;
+      color: #ffffff;
+    }
+    .btn.primary:hover, button.primary:hover { background: #0369a1; }
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 20px 22px;
+      margin-bottom: 22px;
+    }
+    .panel-head {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .grid-controls {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 14px;
+      margin-bottom: 18px;
+    }
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 14px;
+    }
+    .field-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .field-val { color: var(--accent); font-family: var(--mono); font-size: 12px; }
+    select, input[type="range"], textarea {
+      width: 100%;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid #334155;
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-family: inherit;
+      font-size: 13px;
+    }
+    input[type="range"] { padding: 0; border: none; background: transparent; accent-color: var(--accent); }
+    textarea {
+      min-height: 155px;
+      font-family: var(--mono);
+      font-size: 12px;
+      line-height: 1.5;
+      resize: vertical;
+    }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
+      gap: 14px;
+      margin-bottom: 18px;
+    }
+    .kpi {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px 16px;
+    }
+    .kpi-label {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    .kpi-val { font-size: 26px; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+    .kpi-sub { font-size: 12px; color: var(--muted); margin-top: 4px; }
+    .good { color: var(--good); }
+    .warn { color: var(--warn); }
+    .bad { color: var(--bad); }
+    .accent { color: var(--accent); }
+    .muted { color: var(--muted); font-size: 13px; }
+    .mono { font-family: var(--mono); }
+    .bar-block { margin-bottom: 12px; }
+    .bar-meta { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 6px; }
+    .track { width: 100%; height: 14px; background: var(--bg); border-radius: 999px; overflow: hidden; border: 1px solid var(--border); }
+    .fill { height: 100%; border-radius: 999px; transition: width 0.2s ease; }
+    .fill-good { background: linear-gradient(90deg, #16a34a, #4ade80); }
+    .fill-warn { background: linear-gradient(90deg, #d97706, #fbbf24); }
+    .fill-bad { background: linear-gradient(90deg, #dc2626, #f87171); }
+    .callout {
+      background: rgba(56, 189, 248, 0.08);
+      border: 1px solid rgba(56, 189, 248, 0.24);
+      border-radius: 12px;
+      padding: 12px 15px;
+      font-size: 13px;
+      margin-top: 12px;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 12px; }
+    th, td { padding: 9px 10px; border-bottom: 1px solid var(--border); text-align: left; }
+    th { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; }
+    .pill {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .pill-high { background: rgba(248, 113, 113, 0.18); color: #fca5a5; }
+    .pill-low { background: rgba(251, 191, 36, 0.18); color: #fde68a; }
+    .pill-ok { background: rgba(74, 222, 128, 0.18); color: #86efac; }
+    footer {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 12px;
+      padding-top: 18px;
+      border-top: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      background: #0f172a;
+      border: 1px solid var(--accent);
+      color: var(--text);
+      padding: 10px 14px;
+      border-radius: 10px;
+      font-size: 13px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease;
+    }
+    .toast.show { opacity: 1; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <div class="eyebrow">AgentShunt v0.7.0 Interactive Lab</div>
+        <h1>Prompt Cache Cost Calculator and Secret Triage Lab</h1>
+        <p class="subtitle">
+          Estimate how prompt cache invalidation depth, unsorted MCP tools, and idle TTL expiries multiply coding agent spend, or triage local JSONL secrets and JWT expiry offline inside your browser.
+        </p>
+      </div>
+      <div class="actions">
+        <a class="btn star" href="https://github.com/Smartkamel/agentshunt" target="_blank" rel="noopener noreferrer">&#9733; Star on GitHub</a>
+        <a class="btn" href="./index.html">Sample Audit Report</a>
+        <button id="copyCmdBtn" type="button">Copy: npx agentshunt scrub</button>
+      </div>
+    </header>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2>1. Coding Agent Prompt Cache and Invalidation Depth Calculator</h2>
+        <span class="muted">Zero network calls. Pricing uses published API list rates.</span>
+      </div>
+
+      <div class="grid-controls">
+        <label class="field">
+          <span class="field-top"><span>Model</span></span>
+          <select id="modelSelect">
+            <option value="opus" selected>Claude Opus 4.6 ($15 / $1.50 cache read)</option>
+            <option value="sonnet">Claude Sonnet 4.6 ($3 / $0.30 cache read)</option>
+            <option value="codex">GPT 5 Codex ($2.50 / $0.25 cache read)</option>
+          </select>
+        </label>
+
+        <label class="field">
+          <span class="field-top"><span>Failure Mode</span></span>
+          <select id="scenarioSelect">
+            <option value="system_clock" selected>Dynamic clock in system[0] (depth 0%)</option>
+            <option value="mcp_reorder">Unsorted MCP tool order every turn</option>
+            <option value="idle_expiry">Idle pause every 5 turns</option>
+            <option value="history_edit">Mid session history edit at turn 10</option>
+            <option value="lazy_tools">Lazy MCP tool injection every 4 turns</option>
+            <option value="baseline">Clean sorted baseline (no breaks)</option>
+          </select>
+        </label>
+
+        <label class="field">
+          <span class="field-top"><span>Cache TTL Mode</span></span>
+          <select id="ttlSelect">
+            <option value="5m" selected>5 minute standard API TTL</option>
+            <option value="1h">1 hour extended TTL (Claude Code)</option>
+          </select>
+        </label>
+
+        <label class="field">
+          <span class="field-top"><span>Session Turns</span><span class="field-val" id="turnsVal">20 turns</span></span>
+          <input id="turnsRange" type="range" min="5" max="80" value="20" />
+        </label>
+
+        <label class="field">
+          <span class="field-top"><span>System + CLAUDE.md Tokens</span><span class="field-val" id="sysVal">8,500 tok</span></span>
+          <input id="sysRange" type="range" min="2000" max="40000" step="500" value="8500" />
+        </label>
+
+        <label class="field">
+          <span class="field-top"><span>Attached MCP Tools</span><span class="field-val" id="toolsVal">32 tools (8,960 tok)</span></span>
+          <input id="toolsRange" type="range" min="0" max="120" step="2" value="32" />
+        </label>
+
+        <label class="field">
+          <span class="field-top"><span>Average Growth per Turn</span><span class="field-val" id="growthVal">1,800 tok</span></span>
+          <input id="growthRange" type="range" min="500" max="6000" step="100" value="1800" />
+        </label>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi">
+          <div class="kpi-label">Clean Baseline Spend</div>
+          <div class="kpi-val good" id="kpiBase">$0.00</div>
+          <div class="kpi-sub">Sorted prefix, warm cache reuse</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Scenario Spend</div>
+          <div class="kpi-val warn" id="kpiScenario">$0.00</div>
+          <div class="kpi-sub" id="kpiDeltaSub">+$0.00 extra per session</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Cost Multiplier</div>
+          <div class="kpi-val bad" id="kpiMult">1.00x</div>
+          <div class="kpi-sub">Relative to clean baseline</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Invalidation Depth</div>
+          <div class="kpi-val accent" id="kpiDepth">0.0%</div>
+          <div class="kpi-sub" id="kpiDepthSub">First differing token / cached prefix</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Monthly Team Waste</div>
+          <div class="kpi-val warn" id="kpiTeam">$0</div>
+          <div class="kpi-sub">5 developers x 8 sessions per day</div>
+        </div>
+      </div>
+
+      <div class="bar-block">
+        <div class="bar-meta">
+          <span>Clean Sorted Baseline</span>
+          <strong class="mono good" id="barBaseLbl">$0.00</strong>
+        </div>
+        <div class="track"><div class="fill fill-good" id="barBaseFill" style="width:20%"></div></div>
+      </div>
+      <div class="bar-block">
+        <div class="bar-meta">
+          <span id="barScenTitle">Selected Failure Mode</span>
+          <strong class="mono warn" id="barScenLbl">$0.00</strong>
+        </div>
+        <div class="track"><div class="fill fill-bad" id="barScenFill" style="width:80%"></div></div>
+      </div>
+
+      <div class="callout" id="fixAdvice"></div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2>2. Offline Secret and JWT Expiry Triage Lab (100% Client Side)</h2>
+        <div class="actions">
+          <button class="primary" id="sampleSecretBtn" type="button">Load Sample Leak Snippet</button>
+          <button id="pickFileBtn" type="button">Open .jsonl File</button>
+          <button id="downloadScrubBtn" type="button">Download Scrubbed Copy</button>
+          <input id="jsonlInput" type="file" accept=".jsonl,.json,.txt,.log" style="display:none;" />
+        </div>
+      </div>
+      <p class="muted" style="margin-top:0;">
+        Paste any JSONL transcript lines or open a local file below. Everything stays in memory inside this browser tab. AgentShunt counts distinct credentials separately from raw hits and decodes JWT <code>exp</code> claims locally to assign rotation priority.
+      </p>
+
+      <textarea id="secretInput" placeholder="Paste JSONL transcript lines here or click Load Sample Leak Snippet..."></textarea>
+
+      <div class="kpi-grid" style="margin-top:16px;">
+        <div class="kpi">
+          <div class="kpi-label">Total Raw Hits</div>
+          <div class="kpi-val warn" id="secRawHits">0</div>
+          <div class="kpi-sub">All pattern occurrences</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Distinct Credentials</div>
+          <div class="kpi-val accent" id="secDistinct">0</div>
+          <div class="kpi-sub">Unique values to triage</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">High Rotation Priority</div>
+          <div class="kpi-val bad" id="secHigh">0</div>
+          <div class="kpi-sub">Live keys, DB URLs, or active JWTs</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Expired JWTs Only</div>
+          <div class="kpi-val good" id="secExpiredJwt">0</div>
+          <div class="kpi-sub">Offline base64url exp check</div>
+        </div>
+      </div>
+
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>Category</th>
+              <th>Priority</th>
+              <th>Raw Hits</th>
+              <th>Distinct</th>
+              <th>JWT Expiry Details</th>
+              <th>Masked Sample</th>
+            </tr>
+          </thead>
+          <tbody id="secretTableBody">
+            <tr><td colspan="6" class="muted">Paste text or load the sample snippet to run offline triage.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <footer>
+      <span>100% local static page powered by AgentShunt v0.7.0. Zero telemetry and zero uploads.</span>
+      <span class="mono">npx agentshunt audit | npx agentshunt scrub | npx agentshunt hook install</span>
+    </footer>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    (function () {
+      var MODELS = {
+        opus: { label: "Claude Opus 4.6", input: 15, cacheWrite: 18.75, cacheRead: 1.5, output: 75 },
+        sonnet: { label: "Claude Sonnet 4.6", input: 3, cacheWrite: 3.75, cacheRead: 0.3, output: 15 },
+        codex: { label: "GPT 5 Codex", input: 2.5, cacheWrite: 2.5, cacheRead: 0.25, output: 10 }
+      };
+
+      var ADVICE = {
+        baseline: "Prefix stays byte for byte identical across turns. Run `npx agentshunt audit` on your local logs to confirm your real hit rate.",
+        system_clock: "Fix: move dynamic timestamps, git branch info, or active counters out of system[0] into the trailing user turn so depth shifts from 0% to the tail.",
+        mcp_reorder: "Fix: sort merged MCP tool definitions deterministically by composite server namespace plus tool name before every API call, and pin it in CI with `check_mcp_schema_drift`.",
+        idle_expiry: "Fix: enable the 1 hour extended cache TTL for interactive sessions that pause 10 to 50 minutes between turns so prompts do not reload cold after 5 minutes.",
+        history_edit: "Fix: treat prior turns as append only and summarize at clear compaction boundaries instead of mutating earlier tool outputs in place.",
+        lazy_tools: "Fix: register a stable sorted tool manifest up front or load deferred tools without reordering existing tool schemas."
+      };
+
+      function showToast(msg) {
+        var el = document.getElementById("toast");
+        el.textContent = msg;
+        el.classList.add("show");
+        setTimeout(function () { el.classList.remove("show"); }, 2200);
+      }
+
+      document.getElementById("copyCmdBtn").addEventListener("click", function () {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText("npx agentshunt scrub").then(function () {
+            showToast("Copied npx agentshunt scrub");
+          });
+        }
+      });
+
+      function simulateCost(modelKey, turns, sysTok, toolsTok, growthTok, ttlMode, scenario) {
+        var p = MODELS[modelKey];
+        var outPerTurn = 450;
+        var totalUsd = 0;
+        var depthSamples = [];
+
+        for (var t = 1; t <= turns; t += 1) {
+          var historyTok = (t - 1) * growthTok;
+          var totalPrompt = sysTok + toolsTok + historyTok;
+          var cacheRead = 0;
+          var cacheWrite = 0;
+          var uncachedInput = 0;
+
+          if (t === 1) {
+            cacheWrite = totalPrompt;
+          } else {
+            var prevPrefix = sysTok + toolsTok + Math.max(0, t - 2) * growthTok;
+            var newSuffix = growthTok;
+            if (scenario === "baseline") {
+              cacheRead = prevPrefix;
+              cacheWrite = newSuffix;
+            } else if (scenario === "system_clock") {
+              cacheRead = 0;
+              cacheWrite = totalPrompt;
+              depthSamples.push(0);
+            } else if (scenario === "mcp_reorder") {
+              if (toolsTok > 0) {
+                cacheRead = sysTok;
+                cacheWrite = toolsTok + historyTok;
+                depthSamples.push(prevPrefix > 0 ? sysTok / prevPrefix : 0);
+              } else {
+                cacheRead = prevPrefix;
+                cacheWrite = newSuffix;
+              }
+            } else if (scenario === "idle_expiry") {
+              var expires = ttlMode === "5m" ? (t % 5 === 1) : false;
+              if (expires) {
+                cacheRead = 0;
+                cacheWrite = totalPrompt;
+                depthSamples.push(0);
+              } else {
+                cacheRead = prevPrefix;
+                cacheWrite = newSuffix;
+              }
+            } else if (scenario === "history_edit") {
+              if (t === Math.min(10, turns)) {
+                var kept = sysTok + toolsTok + Math.floor(historyTok * 0.4);
+                cacheRead = kept;
+                cacheWrite = Math.max(0, totalPrompt - kept);
+                depthSamples.push(prevPrefix > 0 ? kept / prevPrefix : 0);
+              } else {
+                cacheRead = prevPrefix;
+                cacheWrite = newSuffix;
+              }
+            } else if (scenario === "lazy_tools") {
+              if (t % 4 === 0) {
+                var keptLazy = sysTok + toolsTok;
+                cacheRead = keptLazy;
+                cacheWrite = Math.max(0, totalPrompt - keptLazy);
+                depthSamples.push(prevPrefix > 0 ? keptLazy / prevPrefix : 0);
+              } else {
+                cacheRead = prevPrefix;
+                cacheWrite = newSuffix;
+              }
+            }
+          }
+
+          var turnCost =
+            (uncachedInput / 1e6) * p.input +
+            (cacheWrite / 1e6) * p.cacheWrite +
+            (cacheRead / 1e6) * p.cacheRead +
+            (outPerTurn / 1e6) * p.output;
+          totalUsd += turnCost;
+        }
+
+        var avgDepth = depthSamples.length > 0
+          ? depthSamples.reduce(function (a, b) { return a + b; }, 0) / depthSamples.length
+          : 1;
+        return { totalUsd: totalUsd, avgDepth: avgDepth, hadBreak: depthSamples.length > 0 };
+      }
+
+      function recalc() {
+        var modelKey = document.getElementById("modelSelect").value;
+        var scenario = document.getElementById("scenarioSelect").value;
+        var ttlMode = document.getElementById("ttlSelect").value;
+        var turns = Number(document.getElementById("turnsRange").value);
+        var sysTok = Number(document.getElementById("sysRange").value);
+        var toolCount = Number(document.getElementById("toolsRange").value);
+        var toolsTok = toolCount * 280;
+        var growthTok = Number(document.getElementById("growthRange").value);
+
+        document.getElementById("turnsVal").textContent = turns + " turns";
+        document.getElementById("sysVal").textContent = sysTok.toLocaleString() + " tok";
+        document.getElementById("toolsVal").textContent = toolCount + " tools (" + toolsTok.toLocaleString() + " tok)";
+        document.getElementById("growthVal").textContent = growthTok.toLocaleString() + " tok";
+
+        var base = simulateCost(modelKey, turns, sysTok, toolsTok, growthTok, ttlMode, "baseline");
+        var scen = simulateCost(modelKey, turns, sysTok, toolsTok, growthTok, ttlMode, scenario);
+        var extra = Math.max(0, scen.totalUsd - base.totalUsd);
+        var mult = base.totalUsd > 0 ? scen.totalUsd / base.totalUsd : 1;
+        var monthlyTeam = extra * 5 * 8 * 22;
+
+        document.getElementById("kpiBase").textContent = "$" + base.totalUsd.toFixed(2);
+        document.getElementById("kpiScenario").textContent = "$" + scen.totalUsd.toFixed(2);
+        document.getElementById("kpiDeltaSub").textContent = "+$" + extra.toFixed(2) + " extra per session";
+        document.getElementById("kpiMult").textContent = mult.toFixed(2) + "x";
+        document.getElementById("kpiDepth").textContent = scen.hadBreak
+          ? (scen.avgDepth * 100).toFixed(1) + "%"
+          : "100% intact";
+        document.getElementById("kpiDepthSub").textContent = scen.hadBreak
+          ? "Invalidates " + ((1 - scen.avgDepth) * 100).toFixed(1) + "% of cached prefix"
+          : "No mid session cache breaks";
+        document.getElementById("kpiTeam").textContent = "$" + Math.round(monthlyTeam).toLocaleString();
+
+        var maxCost = Math.max(0.01, base.totalUsd, scen.totalUsd);
+        document.getElementById("barBaseLbl").textContent = "$" + base.totalUsd.toFixed(2);
+        document.getElementById("barScenLbl").textContent = "$" + scen.totalUsd.toFixed(2) + " (" + mult.toFixed(2) + "x)";
+        document.getElementById("barBaseFill").style.width = Math.max(4, Math.round((base.totalUsd / maxCost) * 100)) + "%";
+        document.getElementById("barScenFill").style.width = Math.max(4, Math.round((scen.totalUsd / maxCost) * 100)) + "%";
+
+        var scenEl = document.getElementById("scenarioSelect");
+        document.getElementById("barScenTitle").textContent = scenEl.options[scenEl.selectedIndex].text;
+        document.getElementById("fixAdvice").textContent = ADVICE[scenario] || "";
+      }
+
+      ["modelSelect", "scenarioSelect", "ttlSelect", "turnsRange", "sysRange", "toolsRange", "growthRange"].forEach(function (id) {
+        document.getElementById(id).addEventListener("input", recalc);
+        document.getElementById(id).addEventListener("change", recalc);
+      });
+      recalc();
+
+      // Section 2: Offline Secret and JWT Triage
+      var PATTERNS = [
+        { category: "PEM", label: "Private Key PEM", regex: /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]{32,}?-----END [A-Z0-9 ]*PRIVATE KEY-----/g },
+        { category: "ANTHROPIC", label: "Anthropic API Key", regex: /\bsk-ant-[a-zA-Z0-9_-]{20,}\b/g },
+        { category: "OPENAI", label: "OpenAI API Key", regex: /\bsk-(?:proj-|svcacct-|admin-)?[a-zA-Z0-9_-]{24,}\b/g },
+        { category: "STRIPE", label: "Stripe Secret Key", regex: /\b(?:sk|rk)_(?:live|test)_[a-zA-Z0-9]{16,}\b/g },
+        { category: "AWS", label: "AWS Access Key ID", regex: /\bAKIA[0-9A-Z]{16}\b/g },
+        { category: "GITHUB", label: "GitHub Token", regex: /\b(?:ghp_[a-zA-Z0-9]{30,}|github_pat_[a-zA-Z0-9_]{30,}|gho_[a-zA-Z0-9]{30,})\b/g },
+        { category: "SLACK", label: "Slack Token", regex: /\bxox[baprs]-[0-9A-Za-z-]{16,}\b/g },
+        { category: "GOOGLE", label: "Google API Key", regex: /\bAIza[0-9A-Za-z_-]{30,}\b/g },
+        { category: "DBURL", label: "Database Connection URL", regex: /\b(?:postgres|postgresql|mysql|mongodb(?:\+srv)?|redis):\/\/[^:\s"'`]+:[^@\s"'`]{4,}@[^\s"'`]+/g },
+        { category: "JWT", label: "JSON Web Token", regex: /\beyJ[A-Za-z0-9_-]{12,}\.eyJ[A-Za-z0-9_-]{12,}\.[A-Za-z0-9_-]{12,}\b/g }
+      ];
+
+      function maskValue(val) {
+        var clean = String(val).replace(/\s+/g, " ").trim();
+        if (clean.length <= 8) return "***";
+        return clean.slice(0, Math.min(6, Math.floor(clean.length / 4))) + "***" + clean.slice(-4);
+      }
+
+      function decodeBase64Url(segment) {
+        var normalized = segment.replace(/-/g, "+").replace(/_/g, "/");
+        while (normalized.length % 4 !== 0) normalized += "=";
+        return atob(normalized);
+      }
+
+      function inspectJwt(token) {
+        var parts = token.split(".");
+        if (parts.length !== 3 || !parts[1]) return "invalid";
+        try {
+          var payload = JSON.parse(decodeBase64Url(parts[1]));
+          if (!payload || typeof payload !== "object") return "invalid";
+          if (payload.exp === undefined || payload.exp === null) return "no_exp";
+          if (typeof payload.exp !== "number" || !isFinite(payload.exp)) return "invalid";
+          var expSec = payload.exp > 1e12 ? payload.exp / 1000 : payload.exp;
+          return expSec * 1000 <= Date.now() ? "expired" : "unexpired";
+        } catch (e) {
+          return "invalid";
+        }
+      }
+
+      function escHtml(s) {
+        return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+      }
+
+      var lastScrubbedText = "";
+
+      function runSecretScan() {
+        var raw = document.getElementById("secretInput").value || "";
+        var scrubbed = raw;
+        var map = {};
+        var distinctAll = {};
+        var counter = {};
+        var valueToPlaceholder = {};
+        var totalHits = 0;
+
+        PATTERNS.forEach(function (rule) {
+          rule.regex.lastIndex = 0;
+          scrubbed = scrubbed.replace(rule.regex, function (match) {
+            if (match.indexOf("__SHUNT_SECRET_") === 0) return match;
+            totalHits += 1;
+            distinctAll[match] = true;
+            if (!valueToPlaceholder[match]) {
+              counter[rule.category] = (counter[rule.category] || 0) + 1;
+              valueToPlaceholder[match] = "__SHUNT_SECRET_" + rule.category + "_" + String(counter[rule.category]).padStart(2, "0") + "__";
+            }
+            if (!map[rule.category]) {
+              map[rule.category] = {
+                category: rule.category,
+                label: rule.label,
+                hits: 0,
+                distinct: {},
+                sample: maskValue(match)
+              };
+            }
+            map[rule.category].hits += 1;
+            map[rule.category].distinct[match] = true;
+            return valueToPlaceholder[match];
+          });
+        });
+
+        lastScrubbedText = scrubbed;
+
+        var rows = Object.keys(map).map(function (k) {
+          var item = map[k];
+          var uniqueVals = Object.keys(item.distinct);
+          var priority = "high";
+          var jwtNote = "Always rotate if synced";
+          var expiredCount = 0;
+          var unexpiredCount = 0;
+          var noExpCount = 0;
+          if (item.category === "JWT") {
+            uniqueVals.forEach(function (tok) {
+              var st = inspectJwt(tok);
+              if (st === "expired") expiredCount += 1;
+              else if (st === "unexpired") unexpiredCount += 1;
+              else noExpCount += 1;
+            });
+            priority = expiredCount > 0 && unexpiredCount === 0 && noExpCount === 0 ? "low" : "high";
+            jwtNote = expiredCount + " expired, " + unexpiredCount + " unexpired" + (noExpCount > 0 ? ", " + noExpCount + " no exp" : "");
+          }
+          return {
+            category: item.category,
+            label: item.label,
+            hits: item.hits,
+            distinctCount: uniqueVals.length,
+            priority: priority,
+            jwtNote: jwtNote,
+            expiredCount: expiredCount,
+            sample: item.sample
+          };
+        }).sort(function (a, b) { return b.hits - a.hits; });
+
+        var highDistinct = 0;
+        var expiredJwtTotal = 0;
+        rows.forEach(function (r) {
+          if (r.category === "JWT") {
+            expiredJwtTotal += r.expiredCount;
+            highDistinct += (r.distinctCount - r.expiredCount);
+          } else {
+            highDistinct += r.distinctCount;
+          }
+        });
+
+        document.getElementById("secRawHits").textContent = String(totalHits);
+        document.getElementById("secDistinct").textContent = String(Object.keys(distinctAll).length);
+        document.getElementById("secHigh").textContent = String(highDistinct);
+        document.getElementById("secExpiredJwt").textContent = String(expiredJwtTotal);
+
+        var tbody = document.getElementById("secretTableBody");
+        if (rows.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="6"><span class="pill pill-ok">CLEAN</span> <span class="muted">No built in secret patterns matched.</span></td></tr>';
+          return;
+        }
+        tbody.innerHTML = rows.map(function (r) {
+          var badge = r.priority === "high"
+            ? '<span class="pill pill-high">ROTATE HIGH</span>'
+            : '<span class="pill pill-low">ROTATE LOW</span>';
+          return '<tr>' +
+            '<td><strong>' + escHtml(r.label) + '</strong> <span class="muted">(' + escHtml(r.category) + ')</span></td>' +
+            '<td>' + badge + '</td>' +
+            '<td class="mono">' + r.hits + '</td>' +
+            '<td class="mono">' + r.distinctCount + '</td>' +
+            '<td class="muted">' + escHtml(r.jwtNote) + '</td>' +
+            '<td class="mono muted">' + escHtml(r.sample) + '</td>' +
+            '</tr>';
+        }).join("");
+      }
+
+      document.getElementById("secretInput").addEventListener("input", runSecretScan);
+
+      document.getElementById("sampleSecretBtn").addEventListener("click", function () {
+        var hdr = btoa(JSON.stringify({ alg: "HS256", typ: "JWT" })).replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
+        var expOld = btoa(JSON.stringify({ sub: "dev_expired_session", exp: 1700000000 })).replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
+        var expNew = btoa(JSON.stringify({ sub: "dev_active_session", exp: 2050000000 })).replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
+        var sig = "SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c";
+        var db = ["postgres://appuser:DemoSecretPass99", "db.internal:5432/prod"].join("@");
+        var stripe = ["sk", "test", "demoLabKey8877665544332211"].join("_");
+        var sampleLines = [
+          JSON.stringify({ turn: 1, output: "Connected to " + db + " using JWT " + hdr + "." + expOld + "." + sig }),
+          JSON.stringify({ turn: 2, output: "Retry connection to " + db + " (same credential repeated)" }),
+          JSON.stringify({ turn: 3, output: "Retry connection to " + db + " with key " + stripe }),
+          JSON.stringify({ turn: 4, output: "Fresh auth token: " + hdr + "." + expNew + "." + sig })
+        ].join("\n");
+        document.getElementById("secretInput").value = sampleLines;
+        runSecretScan();
+        showToast("Loaded sample leak snippet");
+      });
+
+      document.getElementById("pickFileBtn").addEventListener("click", function () {
+        document.getElementById("jsonlInput").click();
+      });
+
+      document.getElementById("jsonlInput").addEventListener("change", function (e) {
+        var file = e.target.files && e.target.files[0];
+        if (!file) return;
+        var reader = new FileReader();
+        reader.onload = function () {
+          document.getElementById("secretInput").value = String(reader.result || "");
+          runSecretScan();
+          showToast("Scanned " + file.name + " locally");
+        };
+        reader.readAsText(file);
+      });
+
+      document.getElementById("downloadScrubBtn").addEventListener("click", function () {
+        if (!lastScrubbedText) {
+          showToast("Load or paste a transcript first");
+          return;
+        }
+        var blob = new Blob([lastScrubbedText], { type: "application/x-ndjson" });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement("a");
+        a.href = url;
+        a.download = "agentshunt-scrubbed.jsonl";
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        showToast("Downloaded scrubbed copy");
+      });
+    })();
+  </script>
+</body>
+</html>

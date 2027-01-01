@@ -7,7 +7,14 @@ import {
   discoverDefaultLogFiles
 } from "./audit.js";
 import type { RedactionEvent } from "./types.js";
-import { SecretVault } from "./vault.js";
+import {
+  computeBuiltinPatternsDigest,
+  computeCategoryRotationTriage,
+  SecretVault,
+  type JwtExpiryBreakdown,
+  type RotationPriority
+} from "./vault.js";
+import { AGENTSHUNT_VERSION } from "./version.js";
 
 const PRECISE_PATTERN_PRECHECK =
   /PRIVATE KEY-----|\bsk-ant-[a-zA-Z0-9_-]{20,}|\bsk-(?:proj-|svcacct-|admin-)?[a-zA-Z0-9_-]{24,}|\b(?:sk|rk)_(?:live|test)_[a-zA-Z0-9]{16,}|\bAKIA[0-9A-Z]{16}\b|\b(?:ghp_[a-zA-Z0-9]{30,}|github_pat_[a-zA-Z0-9_]{30,}|gho_[a-zA-Z0-9]{30,})|\bxox[baprs]-[0-9A-Za-z-]{16,}|\bAIza[0-9A-Za-z_-]{30,}|\b(?:postgres|postgresql|mysql|mongodb(?:\+srv)?|redis):\\?\/\\?\/|\beyJ[A-Za-z0-9_-]{12,}\.eyJ[A-Za-z0-9_-]{12,}\./;
@@ -22,18 +29,24 @@ export interface ScrubCategoryCount {
   category: string;
   label: string;
   occurrences: number;
+  distinctSecrets: number;
   filesAffected: number;
+  rotationPriority: RotationPriority;
+  jwtBreakdown?: JwtExpiryBreakdown;
   sampleMasked: string;
 }
 
 export interface ScrubFileResult {
   filePath: string;
   label: string;
+  scrubberVersion: string;
+  rulesDigest: string;
   outputPath: string | null;
   backupPath: string | null;
   totalLines: number;
   modifiedLines: number;
   redactedOccurrences: number;
+  distinctSecrets: number;
   categories: Record<string, number>;
   sha256Before: string;
   sha256After: string;
@@ -51,10 +64,13 @@ export interface ScrubOptions {
   envDir?: string;
   manifestPath?: string;
   privacySafe?: boolean;
+  nowMs?: number;
 }
 
 export interface ScrubReport {
   mode: ScrubMode;
+  scrubberVersion: string;
+  rulesDigest: string;
   generatedAt: string;
   scannedFiles: number;
   filesWithSecrets: number;
@@ -62,6 +78,7 @@ export interface ScrubReport {
   totalLinesScanned: number;
   totalModifiedLines: number;
   totalRedactions: number;
+  totalDistinctSecrets: number;
   armedEnvSecrets: number;
   outputDir: string | null;
   manifestPath: string | null;
@@ -402,6 +419,8 @@ export function scrubLogs(
   }
 
   const vault = new SecretVault();
+  const rulesDigest = computeBuiltinPatternsDigest();
+  const nowMs = options?.nowMs ?? Date.now();
   let armedEnvSecrets = 0;
   if (options?.loadEnv) {
     armedEnvSecrets = vault.loadEnvFilesFromDir(options.envDir ?? process.cwd());
@@ -409,12 +428,15 @@ export function scrubLogs(
   const redactEnv = Boolean(options?.loadEnv && armedEnvSecrets > 0);
 
   const fileResults: ScrubFileResult[] = [];
+  const allPlaceholders = new Set<string>();
   const categoryMap = new Map<
     string,
     {
       category: string;
       label: string;
       occurrences: number;
+      placeholdersSet: Set<string>;
+      rawValuesSet: Set<string>;
       filesSet: Set<string>;
       sampleMasked: string;
     }
@@ -478,15 +500,21 @@ export function scrubLogs(
     }
 
     for (const ev of scrubbed.events) {
+      allPlaceholders.add(ev.placeholder);
+      const rawValue = vault.getRawValueForPlaceholder(ev.placeholder);
       const existing = categoryMap.get(ev.category);
       if (existing) {
         existing.occurrences += ev.outboundCount;
+        existing.placeholdersSet.add(ev.placeholder);
+        if (rawValue) existing.rawValuesSet.add(rawValue);
         existing.filesSet.add(file);
       } else {
         categoryMap.set(ev.category, {
           category: ev.category,
           label: ev.label,
           occurrences: ev.outboundCount,
+          placeholdersSet: new Set([ev.placeholder]),
+          rawValuesSet: new Set(rawValue ? [rawValue] : []),
           filesSet: new Set([file]),
           sampleMasked: ev.maskedPreview
         });
@@ -496,11 +524,14 @@ export function scrubLogs(
     fileResults.push({
       filePath: file,
       label,
+      scrubberVersion: AGENTSHUNT_VERSION,
+      rulesDigest,
       outputPath,
       backupPath,
       totalLines: scrubbed.totalLines,
       modifiedLines: scrubbed.modifiedLines,
       redactedOccurrences: scrubbed.redactedOccurrences,
+      distinctSecrets: scrubbed.events.length,
       categories: scrubbed.categories,
       sha256Before,
       sha256After,
@@ -511,15 +542,25 @@ export function scrubLogs(
   fileResults.sort((a, b) => b.redactedOccurrences - a.redactedOccurrences);
 
   const categorySummaries: ScrubCategoryCount[] = Array.from(categoryMap.values())
-    .map((entry) => ({
-      category: entry.category,
-      label: entry.label,
-      occurrences: entry.occurrences,
-      filesAffected: entry.filesSet.size,
-      sampleMasked: options?.privacySafe
-        ? "[omitted in privacy mode]"
-        : entry.sampleMasked
-    }))
+    .map((entry) => {
+      const triage = computeCategoryRotationTriage(
+        entry.category,
+        entry.rawValuesSet,
+        nowMs
+      );
+      return {
+        category: entry.category,
+        label: entry.label,
+        occurrences: entry.occurrences,
+        distinctSecrets: entry.placeholdersSet.size,
+        filesAffected: entry.filesSet.size,
+        rotationPriority: triage.rotationPriority,
+        ...(triage.jwtBreakdown ? { jwtBreakdown: triage.jwtBreakdown } : {}),
+        sampleMasked: options?.privacySafe
+          ? "[omitted in privacy mode]"
+          : entry.sampleMasked
+      };
+    })
     .sort((a, b) => b.occurrences - a.occurrences);
 
   const manifestTarget = options?.manifestPath
@@ -540,6 +581,8 @@ export function scrubLogs(
 
   const report: ScrubReport = {
     mode,
+    scrubberVersion: AGENTSHUNT_VERSION,
+    rulesDigest,
     generatedAt: new Date().toISOString(),
     scannedFiles: fileResults.length,
     filesWithSecrets,
@@ -547,6 +590,7 @@ export function scrubLogs(
     totalLinesScanned,
     totalModifiedLines,
     totalRedactions,
+    totalDistinctSecrets: allPlaceholders.size,
     armedEnvSecrets,
     outputDir:
       resolvedOutputDir && options?.privacySafe
@@ -596,7 +640,8 @@ export function formatScrubReportTerminal(
 
   lines.push(
     `  Files With Secrets:    ${report.filesWithSecrets} of ${report.scannedFiles}`,
-    `  Total Secret Hits:     ${report.totalRedactions} across ${report.totalModifiedLines} lines`
+    `  Total Secret Hits:     ${report.totalRedactions} across ${report.totalModifiedLines} lines (${report.totalDistinctSecrets} distinct credential(s))`,
+    `  Rules Provenance:      v${report.scrubberVersion} (digest ${report.rulesDigest})`
   );
   if (report.armedEnvSecrets > 0) {
     lines.push(`  Armed .env Secrets:    ${report.armedEnvSecrets}`);
@@ -613,14 +658,26 @@ export function formatScrubReportTerminal(
   lines.push("");
 
   if (report.totalRedactions === 0) {
-    lines.push("  All scanned transcripts are clean. No secret patterns matched.", "");
+    lines.push(
+      "  All scanned transcripts are clean. No secret patterns matched.",
+      "  GitHub & updates: https://github.com/Smartkamel/agentshunt",
+      ""
+    );
     return lines.join("\n");
   }
 
   lines.push("  Secret Categories Found:");
   for (const cat of report.categorySummaries) {
+    const priorityTag = cat.rotationPriority === "high" ? "ROTATE HIGH" : "ROTATE LOW";
+    let jwtDetail = "";
+    if (cat.jwtBreakdown) {
+      const { expired, unexpired, noExp } = cat.jwtBreakdown;
+      const parts = [`${expired} expired`, `${unexpired} unexpired`];
+      if (noExp > 0) parts.push(`${noExp} without exp`);
+      jwtDetail = ` (JWT exp: ${parts.join(", ")})`;
+    }
     lines.push(
-      `    [SECRET] ${cat.label} (${cat.category}): ${cat.occurrences} hit(s) across ${cat.filesAffected} file(s) (sample: ${cat.sampleMasked})`
+      `    [SECRET] ${cat.label} (${cat.category}) [${priorityTag}]: ${cat.occurrences} hit(s), ${cat.distinctSecrets} distinct across ${cat.filesAffected} file(s)${jwtDetail} (sample: ${cat.sampleMasked})`
     );
   }
   lines.push("");
@@ -640,7 +697,7 @@ export function formatScrubReportTerminal(
       .map(([cat, count]) => `${cat}: ${count}`)
       .join(", ");
     lines.push(
-      `    [${tag}] ${f.label}: ${f.redactedOccurrences} hit(s) on ${f.modifiedLines} line(s) (${breakdown})`
+      `    [${tag}] ${f.label}: ${f.redactedOccurrences} hit(s), ${f.distinctSecrets} distinct on ${f.modifiedLines} line(s) (${breakdown})`
     );
     if (report.mode === "copy" && f.outputPath) {
       lines.push(`             output: ${f.outputPath}`);
@@ -655,15 +712,22 @@ export function formatScrubReportTerminal(
   }
   lines.push("");
 
+  if (report.totalDistinctSecrets > 0) {
+    lines.push(
+      "  Note: Scrubbing cleans local transcripts, but any [ROTATE HIGH] credential that already synced to backups or exports should still be rotated."
+    );
+  }
+
   if (report.mode === "dry-run") {
     const hintArg = options?.targetHint ? ` ${options.targetHint}` : "";
     lines.push(
       "  Dry run complete. No files were modified on disk.",
       `  Write sanitized copies safely: npx agentshunt scrub${hintArg} --output-dir ./scrubbed-logs`,
-      `  Or scrub in place with backups: npx agentshunt scrub${hintArg} --write`,
-      ""
+      `  Or scrub in place with backups: npx agentshunt scrub${hintArg} --write`
     );
   }
+
+  lines.push("  GitHub & updates: https://github.com/Smartkamel/agentshunt", "");
 
   return lines.join("\n");
 }

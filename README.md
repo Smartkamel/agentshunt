@@ -27,16 +27,16 @@ npx agentshunt audit ./path/to/session.jsonl --json
 
 `agentshunt report` generates a self contained offline single file HTML dashboard with searchable sessions, sortable cost and cache hit columns, cache break filters, runaway tool loops, masked secret hits, and one click JSON export. Pass `--privacy` to anonymize session names and omit masked previews before sharing.
 
-Browse a live sample output directly in your browser: [Interactive HTML Audit Report Demo](https://smartkamel.github.io/agentshunt/).
+Browse live interactive tools directly in your browser: [Interactive HTML Audit Report Demo](https://smartkamel.github.io/agentshunt/) and [Prompt Cache Cost and Secret Triage Lab](https://smartkamel.github.io/agentshunt/benchmark.html).
 
 Prefer zero install? Drop any `.jsonl` transcript into the 100% client side browser auditor on [Hugging Face Spaces](https://huggingface.co/spaces/smartkamel/agentshunt) (files stay inside your browser and never leave your machine).
 
-### Scrub leaked secrets from existing transcripts
+### Scrub leaked secrets and triage JWT expiry from existing transcripts
 
-Clean historical API keys, JWTs, database URLs, and private keys out of local JSONL transcripts offline. Running `agentshunt scrub` defaults to a dry run preview that reports dominant secret categories and per file hit counts without touching disk:
+Clean historical API keys, JWTs, database URLs, and private keys out of local JSONL transcripts offline. Running `agentshunt scrub` defaults to a dry run preview that reports raw hits alongside distinct credential counts, decodes JWT `exp` claims locally via base64url to distinguish expired tokens (`ROTATE LOW`) from active credentials (`ROTATE HIGH`), and prints per file hit counts without touching disk:
 
 ```bash
-# 1. Preview dominant categories and per file counts (modifies nothing)
+# 1. Preview dominant categories, distinct credentials, and rotation priority (modifies nothing)
 npx agentshunt scrub
 
 # 2. Write sanitized copies and scrub-manifest.json to a separate folder
@@ -46,7 +46,28 @@ npx agentshunt scrub --output-dir ./scrubbed-logs
 npx agentshunt scrub --write
 ```
 
-Every rewritten JSON line is parsed, scrubbed recursively across string values, serialized back to JSON, and verified with `JSON.parse` before an atomic rename. In `--output-dir` mode, original transcripts stay untouched and `scrub-manifest.json` records per file counts, categories, and SHA256 before and after digests so every sweep is verifiable after the fact. Pass `--env` to also redact sensitive values loaded from local `.env` files.
+Every rewritten JSON line is parsed, scrubbed recursively across string values, serialized back to JSON, and verified with `JSON.parse` before an atomic rename. In `--output-dir` mode, original transcripts stay untouched and `scrub-manifest.json` stamps both `scrubberVersion` and a 12 character SHA256 `rulesDigest` onto every file entry as well as the manifest root alongside SHA256 before and after digests so merged manifests remain traceable per file. Pass `--env` to also redact sensitive values loaded from local `.env` files.
+
+### Local Git pre push guard and GitHub Action
+
+Install a lightweight zero dependency Git hook to block accidental commits or pushes of `.agentshunt.bak` backups or leaked credentials:
+
+```bash
+npx agentshunt hook install
+npx agentshunt hook run
+npx agentshunt hook uninstall
+```
+
+Or run the official composite GitHub Action in CI to audit repository transcripts automatically:
+
+```yaml
+- uses: Smartkamel/agentshunt@v0.7.0
+  with:
+    path: "."
+    fail-on-secrets: "true"
+```
+
+AgentShunt also ships a built in agent skill at [`skills/agentshunt/SKILL.md`](skills/agentshunt/SKILL.md) compatible with Claude Code and standard skill installers.
 
 ## Try the live proxy demo in 5 seconds (no API key needed)
 
@@ -175,6 +196,7 @@ agentshunt demo [options]           Start proxy and stream a 7 turn live demo
 agentshunt audit [path] [options]   Audit local Claude Code / Codex / AgentShunt JSONL logs
 agentshunt report [path] [options]  Generate an interactive single file HTML audit report
 agentshunt scrub [path] [options]   Scrub leaked secrets from local JSONL transcripts (dry run default)
+agentshunt hook <install|run|uninstall>  Install or run local Git pre push secret and backup guard
 agentshunt mcp                      Start local stdio MCP server for coding agents
 agentshunt [options] -- <cmd...>    Wrap an agent command with transparent proxy env
 

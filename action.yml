@@ -1,0 +1,72 @@
+name: "AgentShunt Secret and Transcript Audit"
+description: "Scan repository JSONL coding agent transcripts and logs offline for leaked API keys, database URLs, live JWTs, and backup files."
+author: "Smartkamel"
+branding:
+  icon: "shield"
+  color: "blue"
+
+inputs:
+  path:
+    description: "Target file or directory to scan for JSONL transcripts and secret leaks"
+    required: false
+    default: "."
+  fail-on-secrets:
+    description: "Fail the workflow step when unredacted secret patterns are detected"
+    required: false
+    default: "true"
+  node-version:
+    description: "Node.js version to configure for running AgentShunt"
+    required: false
+    default: "20"
+
+outputs:
+  scanned-files:
+    description: "Number of JSONL transcript files scanned"
+    value: ${{ steps.scan.outputs.scanned-files }}
+  files-with-secrets:
+    description: "Number of files containing unredacted secret matches"
+    value: ${{ steps.scan.outputs.files-with-secrets }}
+  total-redactions:
+    description: "Total secret pattern occurrences detected"
+    value: ${{ steps.scan.outputs.total-redactions }}
+  distinct-secrets:
+    description: "Distinct credential values detected across scanned files"
+    value: ${{ steps.scan.outputs.distinct-secrets }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: ${{ inputs.node-version }}
+
+    - name: Run AgentShunt dry run secret scan
+      id: scan
+      shell: bash
+      env:
+        TARGET_PATH: ${{ inputs.path }}
+        FAIL_ON_SECRETS: ${{ inputs.fail-on-secrets }}
+      run: |
+        if [ -f "${{ github.action_path }}/dist/cli.js" ]; then
+          RUNNER=(node "${{ github.action_path }}/dist/cli.js")
+        else
+          RUNNER=(npx --yes agentshunt@0.7.0)
+        fi
+        "${RUNNER[@]}" scrub "$TARGET_PATH" --privacy
+        REPORT_JSON="$("${RUNNER[@]}" scrub "$TARGET_PATH" --json --privacy)"
+        node -e '
+          const fs = require("node:fs");
+          const report = JSON.parse(process.argv[1]);
+          const out = process.env.GITHUB_OUTPUT;
+          if (out) {
+            fs.appendFileSync(out, `scanned-files=${report.scannedFiles}\n`);
+            fs.appendFileSync(out, `files-with-secrets=${report.filesWithSecrets}\n`);
+            fs.appendFileSync(out, `total-redactions=${report.totalRedactions}\n`);
+            fs.appendFileSync(out, `distinct-secrets=${report.totalDistinctSecrets}\n`);
+          }
+          if (process.env.FAIL_ON_SECRETS === "true" && report.totalRedactions > 0) {
+            console.error(`AgentShunt detected ${report.totalRedactions} secret hit(s) across ${report.totalDistinctSecrets} distinct credential(s).`);
+            process.exit(1);
+          }
+        ' "$REPORT_JSON"

@@ -294,10 +294,91 @@ describe("Offline Transcript Scrubber (agentshunt scrub)", () => {
       expect(parsed.mode).toBe("copy");
       expect(parsed.totalRedactions).toBe(5);
       expect(parsed.filesWritten).toBe(2);
+      expect(parsed.scrubberVersion).toBe("0.7.0");
+      expect(parsed.rulesDigest).toMatch(/^[a-f0-9]{12}$/);
       expect(fs.existsSync(path.join(outDir, "scrub-manifest.json"))).toBe(true);
+      const manifest = JSON.parse(
+        fs.readFileSync(path.join(outDir, "scrub-manifest.json"), "utf8")
+      );
+      expect(manifest.scrubberVersion).toBe("0.7.0");
+      expect(manifest.rulesDigest).toMatch(/^[a-f0-9]{12}$/);
+      expect(manifest.files.every((f: { scrubberVersion: string; rulesDigest: string }) =>
+        f.scrubberVersion === "0.7.0" && f.rulesDigest === manifest.rulesDigest
+      )).toBe(true);
     } finally {
       fs.rmSync(rootDir, { recursive: true, force: true });
       fs.rmSync(outDir, { recursive: true, force: true });
+    }
+  });
+
+  test("deduplicates distinct credentials and classifies expired vs unexpired JWTs offline", () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "agentshunt-jwt-triage-"));
+    const header = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url");
+    const expiredPayload = Buffer.from(
+      JSON.stringify({ sub: "user_expired_123456", exp: 1_700_000_000 })
+    ).toString("base64url");
+    const futurePayload = Buffer.from(
+      JSON.stringify({ sub: "user_active_987654", exp: 1_900_000_000 })
+    ).toString("base64url");
+    const sig = "SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c";
+    const expiredJwt = `${header}.${expiredPayload}.${sig}`;
+    const unexpiredJwt = `${header}.${futurePayload}.${sig}`;
+    const repeatedDbUrl = ["postgres://svc:RepeatSecret99", "db.internal:5432/app"].join("@");
+    const fixedNowMs = 1_800_000_000 * 1000;
+
+    try {
+      const expiredOnlyFile = path.join(tmpDir, "expired-only.jsonl");
+      fs.writeFileSync(
+        expiredOnlyFile,
+        [
+          JSON.stringify({ type: "tool_result", text: `token=${expiredJwt}` }),
+          JSON.stringify({ type: "tool_result", text: `token again=${expiredJwt}` })
+        ].join("\n") + "\n",
+        "utf8"
+      );
+
+      const expiredReport = scrubLogs(expiredOnlyFile, { nowMs: fixedNowMs });
+      expect(expiredReport.totalRedactions).toBe(2);
+      expect(expiredReport.totalDistinctSecrets).toBe(1);
+      const jwtCat = expiredReport.categorySummaries.find((c) => c.category === "JWT");
+      expect(jwtCat?.occurrences).toBe(2);
+      expect(jwtCat?.distinctSecrets).toBe(1);
+      expect(jwtCat?.rotationPriority).toBe("low");
+      expect(jwtCat?.jwtBreakdown).toEqual({ expired: 1, unexpired: 0, noExp: 0 });
+      expect(formatScrubReportTerminal(expiredReport)).toContain("[ROTATE LOW]");
+
+      const mixedFile = path.join(tmpDir, "mixed.jsonl");
+      fs.writeFileSync(
+        mixedFile,
+        [
+          JSON.stringify({ type: "tool_result", text: `db=${repeatedDbUrl} ${repeatedDbUrl}` }),
+          JSON.stringify({ type: "tool_result", text: `db=${repeatedDbUrl} jwt=${unexpiredJwt}` })
+        ].join("\n") + "\n",
+        "utf8"
+      );
+
+      const dirReport = scrubLogs(tmpDir, { nowMs: fixedNowMs });
+      expect(dirReport.totalRedactions).toBe(6);
+      expect(dirReport.totalDistinctSecrets).toBe(3);
+
+      const dbCat = dirReport.categorySummaries.find((c) => c.category === "DBURL");
+      expect(dbCat?.occurrences).toBe(3);
+      expect(dbCat?.distinctSecrets).toBe(1);
+      expect(dbCat?.rotationPriority).toBe("high");
+
+      const mixedJwtCat = dirReport.categorySummaries.find((c) => c.category === "JWT");
+      expect(mixedJwtCat?.occurrences).toBe(3);
+      expect(mixedJwtCat?.distinctSecrets).toBe(2);
+      expect(mixedJwtCat?.rotationPriority).toBe("high");
+      expect(mixedJwtCat?.jwtBreakdown).toEqual({ expired: 1, unexpired: 1, noExp: 0 });
+
+      const terminal = formatScrubReportTerminal(dirReport);
+      expect(terminal).toContain("3 distinct credential(s)");
+      expect(terminal).toContain("Rules Provenance:      v0.7.0");
+      expect(terminal).toContain("[ROTATE HIGH]");
+      expect(terminal).toContain("https://github.com/Smartkamel/agentshunt");
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
 });

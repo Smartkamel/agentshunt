@@ -1,6 +1,19 @@
 export { AgentShuntServer } from "./proxy.js";
 export type { ProxyServerOptions } from "./proxy.js";
-export { SecretVault, StreamTextUnredactor, SseStreamUnredactor, parseDotEnv } from "./vault.js";
+export {
+  SecretVault,
+  StreamTextUnredactor,
+  SseStreamUnredactor,
+  parseDotEnv,
+  computeBuiltinPatternsDigest,
+  inspectJwtExpiry,
+  computeCategoryRotationTriage
+} from "./vault.js";
+export type {
+  JwtExpiryBreakdown,
+  JwtExpiryStatus,
+  RotationPriority
+} from "./vault.js";
 export { RuntimeFirewall, formatProviderBlockResponse } from "./firewall.js";
 export {
   computeContextDiff,
@@ -56,6 +69,19 @@ export type {
   ScrubOptions,
   ScrubReport
 } from "./scrub.js";
+export {
+  installGitHook,
+  uninstallGitHook,
+  runGitHookCheck,
+  formatHookResultTerminal
+} from "./hook.js";
+export type {
+  HookCheckResult,
+  HookFinding,
+  HookInstallResult,
+  HookStage,
+  HookUninstallResult
+} from "./hook.js";
 export {
   AGENTSHUNT_VERSION,
   MCP_TOOLS,

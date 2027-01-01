@@ -10,12 +10,19 @@ import {
   renderAuditShareSvg
 } from "./audit.js";
 import { runDemoScenario } from "./demo.js";
+import {
+  formatHookResultTerminal,
+  installGitHook,
+  runGitHookCheck,
+  uninstallGitHook,
+  type HookStage
+} from "./hook.js";
 import { AGENTSHUNT_VERSION, startMcpStdioServer } from "./mcp.js";
 import { AgentShuntServer } from "./proxy.js";
 import { formatScrubReportTerminal, scrubLogs } from "./scrub.js";
 
 interface CliArgs {
-  mode: "start" | "demo" | "wrap" | "audit" | "report" | "scrub" | "mcp" | "help" | "version";
+  mode: "start" | "demo" | "wrap" | "audit" | "report" | "scrub" | "hook" | "mcp" | "help" | "version";
   port: number;
   host: string;
   budget: number | null;
@@ -39,6 +46,9 @@ interface CliArgs {
   scrubEnv: boolean;
   manifestPath?: string;
   privacySafe: boolean;
+  hookAction: "install" | "uninstall" | "run";
+  hookStage: HookStage;
+  hookDir?: string;
   json: boolean;
   anthropicUpstream?: string;
   openaiUpstream?: string;
@@ -66,6 +76,8 @@ function parseArgs(argv: string[]): CliArgs {
     noBackup: false,
     scrubEnv: false,
     privacySafe: false,
+    hookAction: "install",
+    hookStage: "pre-push",
     json: false,
     wrapCommand: []
   };
@@ -273,6 +285,38 @@ function parseArgs(argv: string[]): CliArgs {
         }
         return result;
       }
+      if (arg === "hook") {
+        result.mode = "hook";
+        i += 1;
+        while (i < argv.length) {
+          const next = argv[i]!;
+          if (next === "install" || next === "uninstall" || next === "run") {
+            result.hookAction = next;
+            i += 1;
+          } else if (next === "--pre-commit") {
+            result.hookStage = "pre-commit";
+            i += 1;
+          } else if (next === "--pre-push") {
+            result.hookStage = "pre-push";
+            i += 1;
+          } else if (next === "--stage" && argv[i + 1]) {
+            const st = argv[i + 1];
+            if (st === "pre-commit" || st === "pre-push") {
+              result.hookStage = st;
+            }
+            i += 2;
+          } else if (next === "--json") {
+            result.json = true;
+            i += 1;
+          } else if (!next.startsWith("-") && !result.hookDir) {
+            result.hookDir = next;
+            i += 1;
+          } else {
+            i += 1;
+          }
+        }
+        return result;
+      }
       if (arg === "help") {
         result.mode = "help";
         return result;
@@ -366,6 +410,7 @@ function printHelp(): void {
     "  agentshunt audit [path] [options]   Audit local Claude Code / Codex / AgentShunt JSONL logs",
     "  agentshunt report [path] [options]  Generate an interactive single file HTML audit report",
     "  agentshunt scrub [path] [options]   Scrub leaked secrets from local JSONL transcripts (dry run default)",
+    "  agentshunt hook <install|run|uninstall>  Install or run local Git pre push secret and backup guard",
     "  agentshunt mcp                      Start local stdio MCP server for coding agents",
     "  agentshunt [options] -- <cmd...>    Wrap an agent command with transparent proxy env",
     "  agentshunt claude                   Shortcut wrapper for Claude Code / Codex / Gemini CLI",
@@ -414,6 +459,56 @@ async function main(): Promise<void> {
   }
   if (args.mode === "mcp") {
     startMcpStdioServer();
+    return;
+  }
+  if (args.mode === "hook") {
+    if (args.hookAction === "install") {
+      const installed = installGitHook({
+        cwd: args.hookDir,
+        stage: args.hookStage
+      });
+      if (args.json) {
+        process.stdout.write(JSON.stringify(installed, null, 2) + "\n");
+      } else {
+        process.stdout.write(
+          `\n  Installed AgentShunt Git guard (${installed.stage}) at ${installed.hookPath}\n  GitHub & updates: https://github.com/Smartkamel/agentshunt\n\n`
+        );
+      }
+      return;
+    }
+    if (args.hookAction === "uninstall") {
+      const removed = uninstallGitHook({
+        cwd: args.hookDir,
+        stage: args.hookStage
+      });
+      if (args.json) {
+        process.stdout.write(JSON.stringify(removed, null, 2) + "\n");
+      } else {
+        process.stdout.write(
+          removed.removed
+            ? `\n  Removed AgentShunt Git guard from ${removed.hookPath}\n\n`
+            : `\n  No AgentShunt Git guard block found at ${removed.hookPath}\n\n`
+        );
+      }
+      return;
+    }
+    const check = runGitHookCheck({
+      cwd: args.hookDir,
+      stage: args.hookStage
+    });
+    if (args.json) {
+      process.stdout.write(JSON.stringify(check, null, 2) + "\n");
+    } else {
+      const formatted = formatHookResultTerminal(check);
+      if (check.ok) {
+        process.stdout.write(formatted);
+      } else {
+        process.stderr.write(formatted);
+      }
+    }
+    if (!check.ok) {
+      process.exitCode = 1;
+    }
     return;
   }
   if (args.mode === "scrub") {

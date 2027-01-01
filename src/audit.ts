@@ -4,7 +4,12 @@ import os from "node:os";
 import path from "node:path";
 import { calculateCost, lookupModelPricing, roundUsd } from "./pricing.js";
 import type { RedactionEvent, TokenUsage } from "./types.js";
-import { SecretVault } from "./vault.js";
+import {
+  computeCategoryRotationTriage,
+  SecretVault,
+  type JwtExpiryBreakdown,
+  type RotationPriority
+} from "./vault.js";
 export { renderAuditReportHtml } from "./html-report.js";
 export type { HtmlReportOptions } from "./html-report.js";
 
@@ -35,6 +40,9 @@ export interface AuditSecretSummary {
   category: string;
   label: string;
   occurrences: number;
+  distinctSecrets: number;
+  rotationPriority: RotationPriority;
+  jwtBreakdown?: JwtExpiryBreakdown;
   sampleMasked: string;
 }
 
@@ -230,7 +238,7 @@ export function mightContainSecret(line: string): boolean {
   return false;
 }
 
-function parseSessionTurns(content: string): {
+function parseSessionTurns(content: string, sharedVault?: SecretVault): {
   label: string | null;
   sampleObj: Record<string, unknown> | null;
   turns: ParsedLogTurn[];
@@ -243,7 +251,7 @@ function parseSessionTurns(content: string): {
   const claudeByMessageId = new Map<string, ParsedLogTurn>();
   const claudeOrder: string[] = [];
 
-  const vault = new SecretVault();
+  const vault = sharedVault ?? new SecretVault();
   const secretMap = new Map<string, RedactionEvent>();
 
   for (const rawLine of lines) {
@@ -434,7 +442,11 @@ function parseSessionTurns(content: string): {
 
 export function auditSessionFile(
   filePath: string,
-  options?: { idleThresholdMinutes?: number; minColdReloadTokens?: number }
+  options?: {
+    idleThresholdMinutes?: number;
+    minColdReloadTokens?: number;
+    vault?: SecretVault;
+  }
 ): {
   session: AuditSessionResult;
   cacheIncidents: AuditCacheIncident[];
@@ -451,7 +463,7 @@ export function auditSessionFile(
     content = "";
   }
 
-  const parsed = parseSessionTurns(content);
+  const parsed = parseSessionTurns(content, options?.vault);
   const source = detectSourceKind(filePath, parsed.sampleObj);
   const label =
     parsed.label ??
@@ -648,7 +660,18 @@ export function auditLogs(
   const sessions: AuditSessionResult[] = [];
   const allCacheIncidents: AuditCacheIncident[] = [];
   const allLoops: AuditLoopIncident[] = [];
-  const secretByCategory = new Map<string, AuditSecretSummary>();
+  const sharedVault = new SecretVault();
+  const secretByCategory = new Map<
+    string,
+    {
+      category: string;
+      label: string;
+      occurrences: number;
+      placeholdersSet: Set<string>;
+      rawValuesSet: Set<string>;
+      sampleMasked: string;
+    }
+  >();
 
   let totalTurns = 0;
   let totalUsd = 0;
@@ -666,7 +689,8 @@ export function auditLogs(
   for (const file of files) {
     const res = auditSessionFile(file, {
       idleThresholdMinutes: options?.idleThresholdMinutes,
-      minColdReloadTokens: options?.minColdReloadTokens
+      minColdReloadTokens: options?.minColdReloadTokens,
+      vault: sharedVault
     });
     if (res.session.turns > 0) {
       sessions.push(res.session);
@@ -690,14 +714,19 @@ export function auditLogs(
     allLoops.push(...res.loopIncidents);
 
     for (const ev of res.secretEvents) {
+      const rawValue = sharedVault.getRawValueForPlaceholder(ev.placeholder);
       const existing = secretByCategory.get(ev.category);
       if (existing) {
         existing.occurrences += ev.outboundCount;
+        existing.placeholdersSet.add(ev.placeholder);
+        if (rawValue) existing.rawValuesSet.add(rawValue);
       } else {
         secretByCategory.set(ev.category, {
           category: ev.category,
           label: ev.label,
           occurrences: ev.outboundCount,
+          placeholdersSet: new Set([ev.placeholder]),
+          rawValuesSet: new Set(rawValue ? [rawValue] : []),
           sampleMasked: ev.maskedPreview
         });
       }
@@ -710,6 +739,21 @@ export function auditLogs(
   const totalPrompt = totalInputTokens + totalCacheReadTokens + totalCacheWriteTokens;
   const overallCacheHitRatio =
     totalPrompt > 0 ? Math.round((totalCacheReadTokens / totalPrompt) * 1000) / 1000 : 0;
+
+  const secretSummaries: AuditSecretSummary[] = Array.from(secretByCategory.values())
+    .map((entry) => {
+      const triage = computeCategoryRotationTriage(entry.category, entry.rawValuesSet);
+      return {
+        category: entry.category,
+        label: entry.label,
+        occurrences: entry.occurrences,
+        distinctSecrets: entry.placeholdersSet.size,
+        rotationPriority: triage.rotationPriority,
+        ...(triage.jwtBreakdown ? { jwtBreakdown: triage.jwtBreakdown } : {}),
+        sampleMasked: entry.sampleMasked
+      };
+    })
+    .sort((a, b) => b.occurrences - a.occurrences);
 
   return {
     scannedFiles: files.length,
@@ -728,9 +772,7 @@ export function auditLogs(
     totalCacheReadTokens,
     totalCacheWriteTokens,
     loopIncidents: allLoops,
-    secretSummaries: Array.from(secretByCategory.values()).sort(
-      (a, b) => b.occurrences - a.occurrences
-    ),
+    secretSummaries,
     cacheIncidents: allCacheIncidents,
     sessions
   };
@@ -795,8 +837,16 @@ export function formatAuditReportTerminal(
   if (report.secretSummaries.length > 0) {
     lines.push("  Unredacted Secret Patterns Spotted in Local Logs (masked):");
     for (const sec of report.secretSummaries) {
+      const priorityTag = sec.rotationPriority === "high" ? "ROTATE HIGH" : "ROTATE LOW";
+      let jwtDetail = "";
+      if (sec.jwtBreakdown) {
+        const { expired, unexpired, noExp } = sec.jwtBreakdown;
+        const parts = [`${expired} expired`, `${unexpired} unexpired`];
+        if (noExp > 0) parts.push(`${noExp} without exp`);
+        jwtDetail = ` (JWT exp: ${parts.join(", ")})`;
+      }
       lines.push(
-        `    [SECRET] ${sec.label}: ${sec.occurrences} hit(s) (sample: ${sec.sampleMasked})`
+        `    [SECRET] ${sec.label} [${priorityTag}]: ${sec.occurrences} hit(s), ${sec.distinctSecrets} distinct${jwtDetail} (sample: ${sec.sampleMasked})`
       );
     }
     lines.push("");
@@ -804,6 +854,7 @@ export function formatAuditReportTerminal(
 
   lines.push(
     "  Next step: wrap live sessions with `npx agentshunt -- claude` to scrub secrets both ways and block loops before spend happens.",
+    "  GitHub & updates: https://github.com/Smartkamel/agentshunt",
     ""
   );
 

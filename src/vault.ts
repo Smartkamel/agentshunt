@@ -1,6 +1,17 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import type { ArmedSecretSummary, RedactionEvent } from "./types.js";
+
+export type JwtExpiryStatus = "expired" | "unexpired" | "no_exp" | "invalid";
+
+export type RotationPriority = "high" | "low";
+
+export interface JwtExpiryBreakdown {
+  expired: number;
+  unexpired: number;
+  noExp: number;
+}
 
 const PLACEHOLDER_PREFIX = "__SHUNT_SECRET_";
 const PLACEHOLDER_REGEX = /__SHUNT_SECRET_[A-Z0-9]+_\d{2,}__/g;
@@ -77,6 +88,77 @@ const BUILTIN_PATTERNS: PatternRule[] = [
     regex: /\beyJ[A-Za-z0-9_-]{12,}\.eyJ[A-Za-z0-9_-]{12,}\.[A-Za-z0-9_-]{12,}\b/g
   }
 ];
+
+export function computeBuiltinPatternsDigest(): string {
+  const canonical = BUILTIN_PATTERNS.map(
+    (r) => `${r.category}:${r.regex.source}:${r.regex.flags}`
+  ).join("\n");
+  return crypto.createHash("sha256").update(canonical, "utf8").digest("hex").slice(0, 12);
+}
+
+export function inspectJwtExpiry(
+  token: string,
+  nowMs = Date.now()
+): { status: JwtExpiryStatus; expUnix: number | null } {
+  const parts = token.split(".");
+  if (parts.length !== 3 || !parts[1]) {
+    return { status: "invalid", expUnix: null };
+  }
+  let payload: unknown;
+  try {
+    const decoded = Buffer.from(parts[1], "base64url").toString("utf8");
+    payload = JSON.parse(decoded);
+  } catch {
+    return { status: "invalid", expUnix: null };
+  }
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    return { status: "invalid", expUnix: null };
+  }
+  const exp = (payload as Record<string, unknown>)["exp"];
+  if (exp === undefined || exp === null) {
+    return { status: "no_exp", expUnix: null };
+  }
+  if (typeof exp !== "number" || !Number.isFinite(exp)) {
+    return { status: "invalid", expUnix: null };
+  }
+  const expSec = exp > 1e12 ? exp / 1000 : exp;
+  return {
+    status: expSec * 1000 <= nowMs ? "expired" : "unexpired",
+    expUnix: Math.floor(expSec)
+  };
+}
+
+export function computeCategoryRotationTriage(
+  category: string,
+  distinctRawValues: Iterable<string>,
+  nowMs = Date.now()
+): { rotationPriority: RotationPriority; jwtBreakdown?: JwtExpiryBreakdown } {
+  if (category !== "JWT") {
+    return { rotationPriority: "high" };
+  }
+  let expired = 0;
+  let unexpired = 0;
+  let noExp = 0;
+  const seen = new Set<string>();
+  for (const raw of distinctRawValues) {
+    if (seen.has(raw)) continue;
+    seen.add(raw);
+    const { status } = inspectJwtExpiry(raw, nowMs);
+    if (status === "expired") {
+      expired += 1;
+    } else if (status === "unexpired") {
+      unexpired += 1;
+    } else {
+      noExp += 1;
+    }
+  }
+  const rotationPriority: RotationPriority =
+    expired > 0 && unexpired === 0 && noExp === 0 ? "low" : "high";
+  return {
+    rotationPriority,
+    jwtBreakdown: { expired, unexpired, noExp }
+  };
+}
 
 const IGNORED_ENV_KEYS = new Set([
   "NODE_ENV",

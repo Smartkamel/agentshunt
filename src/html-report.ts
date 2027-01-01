@@ -93,6 +93,9 @@ export function renderAuditReportHtml(
     category: sec.category,
     label: sec.label,
     occurrences: sec.occurrences,
+    distinctSecrets: sec.distinctSecrets,
+    rotationPriority: sec.rotationPriority,
+    jwtBreakdown: sec.jwtBreakdown,
     sampleMasked: privacySafe ? "[omitted in privacy mode]" : sec.sampleMasked
   }));
 
@@ -221,14 +224,23 @@ export function renderAuditReportHtml(
     sanitizedSecrets.length === 0
       ? `<div class="empty">No unredacted secret patterns spotted in scanned logs.</div>`
       : sanitizedSecrets
-          .map(
-            (sec) => `<div class="list-item">
+          .map((sec) => {
+            const prioPill =
+              sec.rotationPriority === "low"
+                ? `<span class="pill pill-idle">ROTATE LOW</span>`
+                : `<span class="pill pill-bad">ROTATE HIGH</span>`;
+            const distinctText =
+              typeof sec.distinctSecrets === "number"
+                ? `, ${sec.distinctSecrets} distinct`
+                : "";
+            return `<div class="list-item">
               <span class="pill pill-bad">${escapeHtml(sec.category)}</span>
+              ${prioPill}
               <strong>${escapeHtml(sec.label)}</strong>
-              <span class="muted">${sec.occurrences} hit(s)</span>
+              <span class="muted">${sec.occurrences} hit(s)${distinctText}</span>
               <code class="mono muted">${escapeHtml(sec.sampleMasked)}</code>
-            </div>`
-          )
+            </div>`;
+          })
           .join("");
 
   return `<!DOCTYPE html>
@@ -303,6 +315,27 @@ export function renderAuditReportHtml(
     }
     button:hover { border-color: var(--accent); background: #162444; }
     button.active { background: rgba(56, 189, 248, 0.18); border-color: var(--accent); color: var(--accent); }
+    .btn-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      text-decoration: none;
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid #334155;
+      border-radius: 10px;
+      padding: 9px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+    .btn-link:hover { border-color: var(--accent); background: #162444; }
+    .star-btn {
+      background: rgba(251, 191, 36, 0.14);
+      border-color: rgba(251, 191, 36, 0.45);
+      color: #fde68a;
+    }
+    .star-btn:hover { background: rgba(251, 191, 36, 0.24); border-color: var(--warn); }
     .kpi-grid {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
@@ -487,6 +520,7 @@ export function renderAuditReportHtml(
         </p>
       </div>
       <div class="actions">
+        <a class="btn-link star-btn" href="https://github.com/Smartkamel/agentshunt" target="_blank" rel="noopener noreferrer">&#9733; Star on GitHub</a>
         <button id="btn-copy" type="button">Copy Summary</button>
         <button id="btn-download" type="button">Download JSON</button>
       </div>
