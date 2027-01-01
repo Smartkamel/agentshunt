@@ -6,14 +6,16 @@ import {
   auditLogs,
   formatAuditReportTerminal,
   formatAuditShareCard,
+  renderAuditReportHtml,
   renderAuditShareSvg
 } from "./audit.js";
 import { runDemoScenario } from "./demo.js";
 import { AGENTSHUNT_VERSION, startMcpStdioServer } from "./mcp.js";
 import { AgentShuntServer } from "./proxy.js";
+import { formatScrubReportTerminal, scrubLogs } from "./scrub.js";
 
 interface CliArgs {
-  mode: "start" | "demo" | "wrap" | "audit" | "mcp" | "help" | "version";
+  mode: "start" | "demo" | "wrap" | "audit" | "report" | "scrub" | "mcp" | "help" | "version";
   port: number;
   host: string;
   budget: number | null;
@@ -23,9 +25,20 @@ interface CliArgs {
   replay: boolean;
   auditPath?: string;
   auditDays: number;
+  daysExplicit: boolean;
   auditTop: number;
   share: boolean;
   shareSvgPath?: string;
+  htmlPath?: string;
+  scrubPath?: string;
+  scrubDays: number;
+  scrubWrite: boolean;
+  outputDir?: string;
+  dirtyOnly: boolean;
+  noBackup: boolean;
+  scrubEnv: boolean;
+  manifestPath?: string;
+  privacySafe: boolean;
   json: boolean;
   anthropicUpstream?: string;
   openaiUpstream?: string;
@@ -44,8 +57,15 @@ function parseArgs(argv: string[]): CliArgs {
     openBrowser: true,
     replay: false,
     auditDays: 14,
+    daysExplicit: false,
     auditTop: 5,
     share: false,
+    scrubDays: 0,
+    scrubWrite: false,
+    dirtyOnly: false,
+    noBackup: false,
+    scrubEnv: false,
+    privacySafe: false,
     json: false,
     wrapCommand: []
   };
@@ -117,7 +137,11 @@ function parseArgs(argv: string[]): CliArgs {
       }
       if (arg === "--days" && argv[i + 1]) {
         const parsed = Number(argv[i + 1]);
-        if (Number.isFinite(parsed) && parsed >= 0) result.auditDays = parsed;
+        if (Number.isFinite(parsed) && parsed >= 0) {
+          result.auditDays = parsed;
+          result.scrubDays = parsed;
+          result.daysExplicit = true;
+        }
         i += 2;
         continue;
       }
@@ -161,8 +185,8 @@ function parseArgs(argv: string[]): CliArgs {
         result.mode = "mcp";
         return result;
       }
-      if (arg === "audit") {
-        result.mode = "audit";
+      if (arg === "audit" || arg === "report") {
+        result.mode = arg;
         i += 1;
         while (i < argv.length) {
           const next = argv[i]!;
@@ -172,8 +196,17 @@ function parseArgs(argv: string[]): CliArgs {
           } else if (next === "--share") {
             result.share = true;
             i += 1;
+          } else if (next === "--privacy") {
+            result.privacySafe = true;
+            i += 1;
+          } else if (next === "--no-open") {
+            result.openBrowser = false;
+            i += 1;
           } else if (next === "--share-svg" && argv[i + 1]) {
             result.shareSvgPath = argv[i + 1];
+            i += 2;
+          } else if ((next === "--html" || next === "-o" || next === "--output") && argv[i + 1]) {
+            result.htmlPath = argv[i + 1];
             i += 2;
           } else if (next === "--days" && argv[i + 1]) {
             const parsed = Number(argv[i + 1]);
@@ -185,6 +218,54 @@ function parseArgs(argv: string[]): CliArgs {
             i += 2;
           } else if (!next.startsWith("-") && !result.auditPath) {
             result.auditPath = next;
+            i += 1;
+          } else {
+            i += 1;
+          }
+        }
+        return result;
+      }
+      if (arg === "scrub") {
+        result.mode = "scrub";
+        i += 1;
+        while (i < argv.length) {
+          const next = argv[i]!;
+          if (next === "--json") {
+            result.json = true;
+            i += 1;
+          } else if (next === "--write") {
+            result.scrubWrite = true;
+            i += 1;
+          } else if (next === "--dirty-only") {
+            result.dirtyOnly = true;
+            i += 1;
+          } else if (next === "--no-backup") {
+            result.noBackup = true;
+            i += 1;
+          } else if (next === "--env") {
+            result.scrubEnv = true;
+            i += 1;
+          } else if (next === "--privacy") {
+            result.privacySafe = true;
+            i += 1;
+          } else if (
+            (next === "--output-dir" || next === "--out-dir" || next === "-o") &&
+            argv[i + 1]
+          ) {
+            result.outputDir = argv[i + 1];
+            i += 2;
+          } else if (next === "--manifest" && argv[i + 1]) {
+            result.manifestPath = argv[i + 1];
+            i += 2;
+          } else if (next === "--days" && argv[i + 1]) {
+            const parsed = Number(argv[i + 1]);
+            if (Number.isFinite(parsed) && parsed >= 0) {
+              result.scrubDays = parsed;
+              result.daysExplicit = true;
+            }
+            i += 2;
+          } else if (!next.startsWith("-") && !result.scrubPath) {
+            result.scrubPath = next;
             i += 1;
           } else {
             i += 1;
@@ -283,6 +364,8 @@ function printHelp(): void {
     "  agentshunt start [options]          Start standalone proxy and open DevTools UI",
     "  agentshunt demo [options]           Start proxy and stream a 7-turn live demo",
     "  agentshunt audit [path] [options]   Audit local Claude Code / Codex / AgentShunt JSONL logs",
+    "  agentshunt report [path] [options]  Generate an interactive single file HTML audit report",
+    "  agentshunt scrub [path] [options]   Scrub leaked secrets from local JSONL transcripts (dry run default)",
     "  agentshunt mcp                      Start local stdio MCP server for coding agents",
     "  agentshunt [options] -- <cmd...>    Wrap an agent command with transparent proxy env",
     "  agentshunt claude                   Shortcut wrapper for Claude Code / Codex / Gemini CLI",
@@ -297,7 +380,15 @@ function printHelp(): void {
     "  --top <count>                       For audit: max incidents to print (default: 5)",
     "  --share                             For audit: print a privacy safe shareable stats card",
     "  --share-svg <file>                  For audit: save a 1200x630 dark mode SVG stats card",
-    "  --json                              For audit: print machine readable JSON report",
+    "  --html, -o, --output <file>         For audit/report: save interactive single file HTML report",
+    "  --output-dir, -o <dir>              For scrub: write sanitized copies and manifest without touching originals",
+    "  --write                             For scrub: rewrite dirty transcripts in place with .agentshunt.bak backups",
+    "  --dirty-only                        For scrub with --output-dir: only copy files that contained secrets",
+    "  --no-backup                         For scrub with --write: skip creating .agentshunt.bak backups",
+    "  --env                               For scrub: also redact sensitive values from local .env files",
+    "  --manifest <file>                   For scrub: write verifiable JSON redaction manifest to a file",
+    "  --privacy                           For report/scrub: omit session names and secret previews",
+    "  --json                              For audit/scrub: print machine readable JSON report",
     "  --no-env                            Disable automatic .env secret vault loading",
     "  --no-open                           Do not auto-open the DevTools UI in browser",
     "  --anthropic-upstream <url>          Custom Anthropic upstream URL",
@@ -325,7 +416,27 @@ async function main(): Promise<void> {
     startMcpStdioServer();
     return;
   }
-  if (args.mode === "audit") {
+  if (args.mode === "scrub") {
+    const report = scrubLogs(args.scrubPath, {
+      days: args.scrubDays,
+      write: args.scrubWrite,
+      outputDir: args.outputDir,
+      dirtyOnly: args.dirtyOnly,
+      backup: !args.noBackup,
+      loadEnv: args.scrubEnv,
+      manifestPath: args.manifestPath,
+      privacySafe: args.privacySafe
+    });
+    if (args.json) {
+      process.stdout.write(JSON.stringify(report, null, 2) + "\n");
+    } else {
+      process.stdout.write(
+        formatScrubReportTerminal(report, { targetHint: args.scrubPath })
+      );
+    }
+    return;
+  }
+  if (args.mode === "audit" || args.mode === "report") {
     const report = auditLogs(args.auditPath, { days: args.auditDays });
     if (args.shareSvgPath) {
       const targetSvg = path.resolve(args.shareSvgPath);
@@ -335,11 +446,28 @@ async function main(): Promise<void> {
         process.stdout.write(`  Saved privacy safe SVG card to ${targetSvg}\n`);
       }
     }
+    const htmlOutPath =
+      args.htmlPath ?? (args.mode === "report" ? "agentshunt-report.html" : undefined);
+    if (htmlOutPath) {
+      const targetHtml = path.resolve(htmlOutPath);
+      fs.mkdirSync(path.dirname(targetHtml), { recursive: true });
+      fs.writeFileSync(
+        targetHtml,
+        renderAuditReportHtml(report, { privacySafe: args.privacySafe }),
+        "utf8"
+      );
+      if (!args.json) {
+        process.stdout.write(`  Saved interactive HTML report to ${targetHtml}\n`);
+      }
+      if (args.mode === "report" && args.openBrowser) {
+        openUrlInBrowser(targetHtml);
+      }
+    }
     if (args.json) {
       process.stdout.write(JSON.stringify(report, null, 2) + "\n");
     } else if (args.share) {
       process.stdout.write(formatAuditShareCard(report));
-    } else {
+    } else if (args.mode === "audit") {
       process.stdout.write(formatAuditReportTerminal(report, { top: args.auditTop }));
     }
     return;

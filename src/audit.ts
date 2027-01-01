@@ -5,6 +5,8 @@ import path from "node:path";
 import { calculateCost, lookupModelPricing, roundUsd } from "./pricing.js";
 import type { RedactionEvent, TokenUsage } from "./types.js";
 import { SecretVault } from "./vault.js";
+export { renderAuditReportHtml } from "./html-report.js";
+export type { HtmlReportOptions } from "./html-report.js";
 
 export type AuditSourceKind = "claude-code" | "agentshunt" | "codex" | "generic";
 
@@ -109,7 +111,7 @@ function parseTimestampMs(raw: unknown): number | null {
   return null;
 }
 
-function collectJsonlFiles(
+export function collectJsonlFiles(
   dir: string,
   maxDepth: number,
   cutoffMs: number | null,
@@ -221,7 +223,7 @@ const FAST_SECRET_HINTS = [
   "eyJ"
 ];
 
-function mightContainSecret(line: string): boolean {
+export function mightContainSecret(line: string): boolean {
   for (const hint of FAST_SECRET_HINTS) {
     if (line.includes(hint)) return true;
   }

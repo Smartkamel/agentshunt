@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -6,6 +7,7 @@ import {
   auditLogs,
   formatAuditReportTerminal,
   formatAuditShareCard,
+  renderAuditReportHtml,
   renderAuditShareSvg
 } from "../src/audit.js";
 
@@ -160,6 +162,116 @@ describe("Offline Session Log Auditor (agentshunt audit)", () => {
       expect(shareSvg).not.toContain(fakeStripe);
       expect(shareSvg).not.toContain("session-demo");
       expect(shareSvg).not.toContain(tmpDir);
+
+      // Interactive single-file HTML report (full local mode)
+      const htmlFull = renderAuditReportHtml(report, {
+        generatedAt: "2026-12-31T15:00:00.000Z"
+      });
+      expect(htmlFull).toContain("<!DOCTYPE html>");
+      expect(htmlFull).toContain("AgentShunt Local Session Audit Report");
+      expect(htmlFull).toContain("run_tests");
+      expect(htmlFull).toContain("session-demo");
+      expect(htmlFull).not.toContain(fakeStripe);
+
+      // Privacy-safe HTML report omits file paths, session filenames, and secret previews
+      const htmlPrivacy = renderAuditReportHtml(report, {
+        privacySafe: true,
+        generatedAt: "2026-12-31T15:00:00.000Z"
+      });
+      expect(htmlPrivacy).toContain("Privacy Safe Mode");
+      expect(htmlPrivacy).toContain("Session #1");
+      expect(htmlPrivacy).not.toContain(fakeStripe);
+      expect(htmlPrivacy).not.toContain("session-demo");
+      expect(htmlPrivacy).not.toContain(tmpDir);
+      expect(htmlPrivacy).toContain("[omitted in privacy mode]");
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  test("renderAuditReportHtml escapes XSS payloads in session labels and tool names", () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "agentshunt-xss-"));
+    const logFile = path.join(tmpDir, "xss.jsonl");
+    const malicious = "</script><img src=x onerror=alert(1)>";
+    const lines = [
+      JSON.stringify({ _meta: true, label: `proj-${malicious}` }),
+      JSON.stringify({
+        type: "assistant",
+        timestamp: "2026-12-31T10:00:00.000Z",
+        message: {
+          id: "m1",
+          model: "claude-sonnet-4-6",
+          usage: { input_tokens: 500, output_tokens: 100, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
+          content: [{ type: "tool_use", name: malicious, input: { a: 1 } }]
+        }
+      }),
+      JSON.stringify({
+        type: "assistant",
+        timestamp: "2026-12-31T10:00:10.000Z",
+        message: {
+          id: "m2",
+          model: "claude-sonnet-4-6",
+          usage: { input_tokens: 500, output_tokens: 100, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
+          content: [{ type: "tool_use", name: malicious, input: { a: 1 } }]
+        }
+      }),
+      JSON.stringify({
+        type: "assistant",
+        timestamp: "2026-12-31T10:00:20.000Z",
+        message: {
+          id: "m3",
+          model: "claude-sonnet-4-6",
+          usage: { input_tokens: 500, output_tokens: 100, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
+          content: [{ type: "tool_use", name: malicious, input: { a: 1 } }]
+        }
+      })
+    ];
+    fs.writeFileSync(logFile, lines.join("\n") + "\n", "utf8");
+    try {
+      const report = auditLogs(logFile);
+      const html = renderAuditReportHtml(report);
+      expect(html).not.toContain("<img src=x onerror=alert(1)>");
+      expect(html).not.toContain("</script><img");
+      expect(html).toContain("&lt;/script&gt;&lt;img");
+      expect(html).toContain("\\u003c/script\\u003e");
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  test("CLI report command writes single-file HTML report with --no-open", () => {
+    const cliPath = path.resolve(import.meta.dir, "..", "dist", "cli.js");
+    expect(fs.existsSync(cliPath)).toBe(true);
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "agentshunt-cli-report-"));
+    const logFile = path.join(tmpDir, "s.jsonl");
+    const outHtml = path.join(tmpDir, "out.html");
+    fs.writeFileSync(
+      logFile,
+      JSON.stringify({
+        type: "assistant",
+        timestamp: "2026-12-31T11:00:00.000Z",
+        message: {
+          id: "m1",
+          model: "claude-sonnet-4-6",
+          usage: { input_tokens: 2000, output_tokens: 300, cache_read_input_tokens: 8000, cache_creation_input_tokens: 0 },
+          content: [{ type: "text", text: "ok" }]
+        }
+      }) + "\n",
+      "utf8"
+    );
+    try {
+      const res = spawnSync(
+        process.execPath,
+        [cliPath, "report", logFile, "--output", outHtml, "--privacy", "--no-open"],
+        { encoding: "utf8" }
+      );
+      expect(res.status).toBe(0);
+      expect(res.stdout).toContain("Saved interactive HTML report");
+      expect(fs.existsSync(outHtml)).toBe(true);
+      const html = fs.readFileSync(outHtml, "utf8");
+      expect(html).toContain("<!DOCTYPE html>");
+      expect(html).toContain("Privacy Safe Mode");
+      expect(html).toContain("80.0%");
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }

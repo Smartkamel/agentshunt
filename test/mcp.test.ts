@@ -78,14 +78,15 @@ describe("AgentShunt MCP server unit tests", () => {
     expect(ping).toEqual({ jsonrpc: "2.0", id: "p1", result: {} });
   });
 
-  test("tools/list exposes all 4 tools with valid inputSchema", () => {
+  test("tools/list exposes all 5 tools with valid inputSchema", () => {
     const resp = handleMcpRequest({ jsonrpc: "2.0", id: 2, method: "tools/list" });
     const result = resp?.result as { tools: typeof MCP_TOOLS };
     expect(result.tools.map((t) => t.name)).toEqual([
       "audit_coding_sessions",
       "list_cache_breaks",
       "scan_text_secrets",
-      "check_mcp_schema_drift"
+      "check_mcp_schema_drift",
+      "scrub_coding_sessions"
     ]);
   });
 
@@ -171,6 +172,60 @@ describe("AgentShunt MCP server unit tests", () => {
     expect(parsed.drifted).toBe(true);
     expect(parsed.drift.reordered).toBe(true);
     expect(parsed.drift.addedTools).toEqual([]);
+  });
+
+  test("scrub_coding_sessions supports non destructive dry run and outputDir copy mode", () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "agentshunt-mcp-scrub-"));
+    const outDir = fs.mkdtempSync(path.join(os.tmpdir(), "agentshunt-mcp-scrub-out-"));
+    const filePath = path.join(tmpDir, "session.jsonl");
+    const fakeKey = ["sk", "live", "mcpscrub1234567890abcdef"].join("_");
+    const originalContent =
+      JSON.stringify({ type: "user", text: `Leaked key=${fakeKey}` }) + "\n";
+    fs.writeFileSync(filePath, originalContent, "utf8");
+
+    try {
+      const dryResp = handleMcpRequest({
+        jsonrpc: "2.0",
+        id: 9,
+        method: "tools/call",
+        params: {
+          name: "scrub_coding_sessions",
+          arguments: { path: filePath }
+        }
+      });
+      const dryResult = dryResp?.result as {
+        content: Array<{ type: string; text: string }>;
+      };
+      expect(dryResult.content.length).toBe(2);
+      const dryJson = JSON.parse(dryResult.content[1]!.text);
+      expect(dryJson.mode).toBe("dry-run");
+      expect(dryJson.totalRedactions).toBe(1);
+      expect(dryJson.filesWritten).toBe(0);
+      expect(fs.readFileSync(filePath, "utf8")).toBe(originalContent);
+
+      const copyResp = handleMcpRequest({
+        jsonrpc: "2.0",
+        id: 10,
+        method: "tools/call",
+        params: {
+          name: "scrub_coding_sessions",
+          arguments: { path: filePath, outputDir: outDir }
+        }
+      });
+      const copyResult = copyResp?.result as {
+        content: Array<{ type: string; text: string }>;
+      };
+      const copyJson = JSON.parse(copyResult.content[1]!.text);
+      expect(copyJson.mode).toBe("copy");
+      expect(copyJson.filesWritten).toBe(1);
+      expect(fs.readFileSync(filePath, "utf8")).toBe(originalContent);
+      const scrubbed = fs.readFileSync(path.join(outDir, "session.jsonl"), "utf8");
+      expect(scrubbed).not.toContain(fakeKey);
+      expect(scrubbed).toContain("__SHUNT_SECRET_STRIPE_01__");
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+      fs.rmSync(outDir, { recursive: true, force: true });
+    }
   });
 
   test("returns JSON-RPC error codes for unknown methods and invalid params", () => {

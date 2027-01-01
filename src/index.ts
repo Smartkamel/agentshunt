@@ -15,6 +15,7 @@ export {
   discoverDefaultLogFiles,
   formatAuditReportTerminal,
   formatAuditShareCard,
+  renderAuditReportHtml,
   renderAuditShareSvg
 } from "./audit.js";
 export type {
@@ -25,7 +26,8 @@ export type {
   AuditSecretSummary,
   AuditSessionResult,
   AuditSourceKind,
-  CacheWasteKind
+  CacheWasteKind,
+  HtmlReportOptions
 } from "./audit.js";
 export {
   calculateCost,
@@ -41,6 +43,19 @@ export {
 } from "./providers.js";
 export { SessionStore } from "./store.js";
 export { runDemoScenario } from "./demo.js";
+export {
+  scrubLogs,
+  scrubJsonlContent,
+  formatScrubReportTerminal
+} from "./scrub.js";
+export type {
+  ScrubCategoryCount,
+  ScrubContentResult,
+  ScrubFileResult,
+  ScrubMode,
+  ScrubOptions,
+  ScrubReport
+} from "./scrub.js";
 export {
   AGENTSHUNT_VERSION,
   MCP_TOOLS,
