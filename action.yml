@@ -1,5 +1,5 @@
 name: "AgentShunt Secret and Transcript Audit"
-description: "Scan repository JSONL coding agent transcripts and logs offline for leaked API keys, database URLs, live JWTs, and backup files."
+description: "Scan repository JSONL coding agent transcripts offline for leaked API keys, DB URLs, and JWTs."
 author: "Smartkamel"
 branding:
   icon: "shield"
